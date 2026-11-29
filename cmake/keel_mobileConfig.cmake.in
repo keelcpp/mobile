@@ -4,4 +4,7 @@ include(CMakeFindDependencyMacro)
 find_dependency(keel)
 
 include("${CMAKE_CURRENT_LIST_DIR}/keel_mobileTargets.cmake")
+if(TARGET keel::keel_mobile AND NOT TARGET keel::mobile)
+    add_library(keel::mobile ALIAS keel::keel_mobile)
+endif()
 check_required_components(keel_mobile)

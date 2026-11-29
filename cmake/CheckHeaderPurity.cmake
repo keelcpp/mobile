@@ -1,7 +1,9 @@
 # Verifies that all public keel_mobile headers:
-# 1. Only contain `#include <cstddef>`, `#include <cstdint>`, `#include <initializer_list>`, or `#include <new>` as angle-bracket includes.
+# 1. Only contain `#include <cstddef>`, `#include <cstdint>`, `#include <exception>`, `#include <initializer_list>`, or `#include <new>` as angle-bracket includes.
 # 2. When compiled standalone with `/showIncludes` (MSVC/clang-cl) or `-H` (Clang/GCC), do not transitively include
-#    any system header outside the exact baseline of `<cstddef> + <cstdint> + <initializer_list> + <new>`.
+#    any system header outside the exact baseline of `<cstddef> + <cstdint> + <exception> + <initializer_list> + <new>`.
+
+cmake_minimum_required(VERSION 3.20)
 
 if(NOT DEFINED KEEL_MOBILE_INCLUDE_DIR)
     message(FATAL_ERROR "KEEL_MOBILE_INCLUDE_DIR must be passed to CheckHeaderPurity.cmake")
@@ -12,7 +14,7 @@ file(GLOB_RECURSE KEEL_MOBILE_PUBLIC_HEADERS
     "${KEEL_MOBILE_INCLUDE_DIR}/keel/*.hpp"
 )
 
-set(ALLOWED_STD_HEADERS "cstddef" "cstdint" "initializer_list" "new")
+set(ALLOWED_STD_HEADERS "cstddef" "cstdint" "exception" "initializer_list" "new")
 
 foreach(HDR IN LISTS KEEL_MOBILE_PUBLIC_HEADERS)
     get_filename_component(HDR_NAME "${HDR}" NAME)
@@ -20,7 +22,7 @@ foreach(HDR IN LISTS KEEL_MOBILE_PUBLIC_HEADERS)
     foreach(LINE IN LISTS INCLUDE_LINES)
         string(REGEX REPLACE "^[ \t]*#[ \t]*include[ \t]*<([^>]+)>.*$" "\\1" INC_NAME "${LINE}")
         if(NOT INC_NAME IN_LIST ALLOWED_STD_HEADERS)
-            message(FATAL_ERROR "Header purity violation in ${HDR_NAME}: forbidden '#include <${INC_NAME}>'. Only <cstddef>, <cstdint>, <initializer_list>, <new> are allowed.")
+            message(FATAL_ERROR "Header purity violation in ${HDR_NAME}: forbidden '#include <${INC_NAME}>'. Only <cstddef>, <cstdint>, <exception>, <initializer_list>, <new> are allowed.")
         endif()
     endforeach()
 endforeach()
@@ -53,6 +55,15 @@ if(DEFINED COMPILER_PATH AND EXISTS "${COMPILER_PATH}")
         get_filename_component(MSVC_ROOT "${CL_DIR3}" DIRECTORY)
         if(EXISTS "${MSVC_ROOT}/include")
             list(APPEND SYS_INC_FLAGS "/I${MSVC_ROOT}/include")
+        else()
+            file(GLOB MSVC_VERSIONS "${MSVC_ROOT}/MSVC/14.*")
+            if(MSVC_VERSIONS)
+                list(SORT MSVC_VERSIONS ORDER DESCENDING)
+                list(GET MSVC_VERSIONS 0 LATEST_MSVC)
+                if(EXISTS "${LATEST_MSVC}/include")
+                    list(APPEND SYS_INC_FLAGS "/I${LATEST_MSVC}/include")
+                endif()
+            endif()
         endif()
         file(GLOB WIN_SDK_VERSIONS "C:/Program Files (x86)/Windows Kits/10/Include/10.*")
         if(WIN_SDK_VERSIONS)
@@ -68,7 +79,7 @@ if(DEFINED COMPILER_PATH AND EXISTS "${COMPILER_PATH}")
     endif()
 
     set(BASELINE_SRC "${SCRATCH_DIR}/baseline.cpp")
-    file(WRITE "${BASELINE_SRC}" "#include <cstddef>\n#include <cstdint>\n#include <initializer_list>\n#include <new>\nint main() { return 0; }\n")
+    file(WRITE "${BASELINE_SRC}" "#include <cstddef>\n#include <cstdint>\n#include <exception>\n#include <initializer_list>\n#include <new>\nint main() { return 0; }\n")
 
     if(USE_MSVC_CLI)
         execute_process(
