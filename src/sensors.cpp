@@ -1,7 +1,8 @@
 #include "keel/mobile/sensors.h"
-#include "keel/algo.h"
 
+#include "keel/algo.h"
 #include "keel/math.h"
+#include "keel/memory.h"
 #include "keel/time.h"
 
 #ifdef __ANDROID__
@@ -9,7 +10,7 @@
 #include <android/sensor.h>
 #endif
 
-namespace keel {
+namespace keel::mobile {
 
 f32 Vec3f::magnitude() const noexcept {
     return keel::sqrt(x * x + y * y + z * z);
@@ -32,10 +33,10 @@ constexpr f32 kDegToRad = keel::as<f32>(keel::kPi) / 180.0f;
 #ifdef __ANDROID__
 [[nodiscard]] constexpr i32 rate_to_delay_us(SensorRate rate) noexcept {
     switch (rate) {
-        case SensorRate::Ui:      return 60000; // ~16.6 Hz
-        case SensorRate::Normal:  return 20000; // 50 Hz
-        case SensorRate::Game:    return 10000; // 100 Hz
-        case SensorRate::Fastest: return 5000;  // 200 Hz
+        case SensorRate::Ui:      return 60000;
+        case SensorRate::Normal:  return 20000;
+        case SensorRate::Game:    return 10000;
+        case SensorRate::Fastest: return 5000;
     }
     return 10000;
 }
@@ -61,26 +62,17 @@ constexpr f32 kDegToRad = keel::as<f32>(keel::kPi) / 180.0f;
     };
 }
 
-void append_ring_sample(Array<f32>& buf, f32 value, usize max_samples) {
-    if (buf.size() < max_samples) {
-        buf.push_back(value);
-    } else if (!buf.empty()) {
-        mem_move(buf.data(), buf.data() + 1, (buf.size() - 1) * sizeof(f32));
-        buf.back() = value;
-    }
-}
-
 #ifdef __ANDROID__
-constexpr i32 kAndroidTypeAccelerometer      = ASENSOR_TYPE_ACCELEROMETER;       // 1
-constexpr i32 kAndroidTypeMagneticField      = ASENSOR_TYPE_MAGNETIC_FIELD;      // 2
-constexpr i32 kAndroidTypeGyroscope          = ASENSOR_TYPE_GYROSCOPE;           // 4
-constexpr i32 kAndroidTypeLight              = ASENSOR_TYPE_LIGHT;               // 5
-constexpr i32 kAndroidTypePressure           = 6;  // TYPE_PRESSURE
-constexpr i32 kAndroidTypeProximity          = ASENSOR_TYPE_PROXIMITY;           // 8
-constexpr i32 kAndroidTypeGravity            = 9;  // TYPE_GRAVITY
-constexpr i32 kAndroidTypeLinearAcceleration = 10; // TYPE_LINEAR_ACCELERATION
-constexpr i32 kAndroidTypeRotationVector     = 11; // TYPE_ROTATION_VECTOR
-constexpr i32 kAndroidTypeStepCounter        = 19; // TYPE_STEP_COUNTER
+constexpr i32 kAndroidTypeAccelerometer      = ASENSOR_TYPE_ACCELEROMETER;
+constexpr i32 kAndroidTypeMagneticField      = ASENSOR_TYPE_MAGNETIC_FIELD;
+constexpr i32 kAndroidTypeGyroscope          = ASENSOR_TYPE_GYROSCOPE;
+constexpr i32 kAndroidTypeLight              = ASENSOR_TYPE_LIGHT;
+constexpr i32 kAndroidTypePressure           = 6;
+constexpr i32 kAndroidTypeProximity          = ASENSOR_TYPE_PROXIMITY;
+constexpr i32 kAndroidTypeGravity            = 9;
+constexpr i32 kAndroidTypeLinearAcceleration = 10;
+constexpr i32 kAndroidTypeRotationVector     = 11;
+constexpr i32 kAndroidTypeStepCounter        = 19;
 
 [[nodiscard]] i32 to_android_sensor_type(SensorType type) noexcept {
     switch (type) {
@@ -107,7 +99,7 @@ struct SensorManager::AndroidImpl {
     ASensorManager* manager = nullptr;
     ALooper* looper = nullptr;
     ASensorEventQueue* queue = nullptr;
-    const ASensor* sensors[kSensorTypeCount]{};
+    StaticArray<const ASensor*, kSensorTypeCount> sensors{};
     Vec3f filtered_accel{0.0f, kGravityStandard, 0.0f};
     bool has_filtered_accel = false;
     i64 last_accel_timestamp_ns = 0;
@@ -116,52 +108,93 @@ struct SensorManager::AndroidImpl {
     bool has_prev_baro_altitude = false;
     u64 initial_step_offset = 0;
     bool has_initial_steps = false;
+#else
+    u8 unused = 0;
 #endif
 };
 
-SensorManager::SensorManager()
-    : m_android(new AndroidImpl{})
-{
-    m_accel_hist_x.reserve(kDefaultHistorySamples);
-    m_accel_hist_y.reserve(kDefaultHistorySamples);
-    m_accel_hist_z.reserve(kDefaultHistorySamples);
-    m_accel_hist_mag.reserve(kDefaultHistorySamples);
-    m_gyro_hist_mag.reserve(kDefaultHistorySamples);
-    m_mag_hist_mag.reserve(kDefaultHistorySamples);
-    m_baro_alt_hist.reserve(kDefaultHistorySamples);
+SensorManager::SensorManager(Allocator* alloc)
+    : m_alloc(alloc ? alloc : default_allocator()) {
+    for (usize i = 0; i < kSensorTypeCount; ++i) {
+        m_infos[i].type = static_cast<SensorType>(i);
+    }
+    m_android = m_alloc->create<AndroidImpl>();
 }
 
-SensorManager::~SensorManager() {
+SensorManager::~SensorManager() noexcept {
     shutdown();
-    delete m_android;
-    m_android = nullptr;
+    if (m_android && m_alloc) {
+        m_alloc->destroy(m_android);
+        m_android = nullptr;
+    }
 }
 
-bool SensorManager::initialize() {
-    if (m_initialized) return true;
+SensorManager::SensorManager(SensorManager&& other) noexcept
+    : m_alloc(other.m_alloc)
+    , m_infos(other.m_infos)
+    , m_snapshot(other.m_snapshot)
+    , m_rate(other.m_rate)
+    , m_attitude_ref(other.m_attitude_ref)
+    , m_screen_orientation(other.m_screen_orientation)
+    , m_measured_sample_rate_hz(other.m_measured_sample_rate_hz)
+    , m_has_attitude_tare(other.m_has_attitude_tare)
+    , m_pitch_tare_deg(other.m_pitch_tare_deg)
+    , m_roll_tare_deg(other.m_roll_tare_deg)
+    , m_raw_untared_pitch_deg(other.m_raw_untared_pitch_deg)
+    , m_raw_untared_roll_deg(other.m_raw_untared_roll_deg)
+    , m_sea_level_pressure_hpa(other.m_sea_level_pressure_hpa)
+    , m_initialized(other.m_initialized)
+    , m_paused(other.m_paused)
+    , m_has_hardware_backend(other.m_has_hardware_backend)
+    , m_android(other.m_android) {
+    other.m_android = nullptr;
+    other.m_initialized = false;
+    other.m_has_hardware_backend = false;
+}
 
-    const auto init_default_info = [&](SensorType t, const char* name, f32 max_range, f32 res) {
-        auto& info = m_infos[static_cast<usize>(t)];
-        info.type = t;
-        info.name.assign(name);
-        info.vendor.assign("keel Simulated IMU");
-        info.max_range = max_range;
-        info.resolution = res;
-        info.min_delay_us = 5000;
-        info.available = true;
-        info.enabled = true;
-    };
+SensorManager& SensorManager::operator=(SensorManager&& other) noexcept {
+    if (this != &other) {
+        shutdown();
+        if (m_android && m_alloc) {
+            m_alloc->destroy(m_android);
+        }
+        m_alloc = other.m_alloc;
+        m_infos = other.m_infos;
+        m_snapshot = other.m_snapshot;
+        m_rate = other.m_rate;
+        m_attitude_ref = other.m_attitude_ref;
+        m_screen_orientation = other.m_screen_orientation;
+        m_measured_sample_rate_hz = other.m_measured_sample_rate_hz;
+        m_has_attitude_tare = other.m_has_attitude_tare;
+        m_pitch_tare_deg = other.m_pitch_tare_deg;
+        m_roll_tare_deg = other.m_roll_tare_deg;
+        m_raw_untared_pitch_deg = other.m_raw_untared_pitch_deg;
+        m_raw_untared_roll_deg = other.m_raw_untared_roll_deg;
+        m_sea_level_pressure_hpa = other.m_sea_level_pressure_hpa;
+        m_initialized = other.m_initialized;
+        m_paused = other.m_paused;
+        m_has_hardware_backend = other.m_has_hardware_backend;
+        m_android = other.m_android;
 
-    init_default_info(SensorType::Accelerometer,      "3-Axis Accelerometer",       156.9f, 0.0024f);
-    init_default_info(SensorType::LinearAcceleration, "Linear Acceleration",        156.9f, 0.0024f);
-    init_default_info(SensorType::Gravity,            "Gravity Vector",               9.81f, 0.001f);
-    init_default_info(SensorType::Gyroscope,          "3-Axis MEMS Gyroscope",       34.9f, 0.001f);
-    init_default_info(SensorType::Magnetometer,       "3-Axis Geomagnetic Sensor", 4900.0f, 0.15f);
-    init_default_info(SensorType::RotationVector,     "9-DOF Attitude Fusion",        1.0f, 0.0001f);
-    init_default_info(SensorType::Barometer,          "MEMS Barometric Pressure",  1260.0f, 0.01f);
-    init_default_info(SensorType::AmbientLight,       "Ambient Light Photodiode", 65535.0f, 1.0f);
-    init_default_info(SensorType::Proximity,          "IR Proximity Sensor",          5.0f, 1.0f);
-    init_default_info(SensorType::StepCounter,        "Hardware Pedometer",       100000.0f, 1.0f);
+        other.m_android = nullptr;
+        other.m_initialized = false;
+        other.m_has_hardware_backend = false;
+    }
+    return *this;
+}
+
+Error SensorManager::initialize() {
+    if (m_initialized) return Error::ok();
+
+    if (!m_android) {
+        if (!m_alloc) m_alloc = default_allocator();
+        m_android = m_alloc->create<AndroidImpl>();
+        if (!m_android) return Error{ErrorCode::OutOfRange};
+    }
+
+    for (usize i = 0; i < kSensorTypeCount; ++i) {
+        m_infos[i].type = static_cast<SensorType>(i);
+    }
 
 #ifdef __ANDROID__
 #if __ANDROID_API__ >= 26
@@ -219,16 +252,11 @@ bool SensorManager::initialize() {
     }
 #endif
 
-    for (usize i = 0; i < kDefaultHistorySamples / 2; ++i) {
-        step_simulator(0.01);
-        push_history_sample(m_snapshot);
-    }
-
     m_initialized = true;
-    return true;
+    return Error::ok();
 }
 
-void SensorManager::shutdown() {
+void SensorManager::shutdown() noexcept {
     if (!m_initialized) return;
 
 #ifdef __ANDROID__
@@ -247,7 +275,16 @@ void SensorManager::shutdown() {
     m_initialized = false;
 }
 
-void SensorManager::set_paused(bool paused) {
+void SensorManager::register_sensor_infos(ArrayRef<SensorInfo> infos) noexcept {
+    for (usize i = 0; i < infos.size(); ++i) {
+        const usize idx = static_cast<usize>(infos[i].type);
+        if (idx < kSensorTypeCount) {
+            m_infos[idx] = infos[i];
+        }
+    }
+}
+
+void SensorManager::set_paused(bool paused) noexcept {
     if (m_paused == paused) return;
     m_paused = paused;
 
@@ -268,12 +305,12 @@ void SensorManager::set_paused(bool paused) {
 #endif
 }
 
-bool SensorManager::set_sensor_enabled(SensorType type, bool enabled) {
+Error SensorManager::set_sensor_enabled(SensorType type, bool enabled) noexcept {
     const auto idx = static_cast<usize>(type);
-    if (idx >= kSensorTypeCount) return false;
+    if (idx >= kSensorTypeCount) return Error{ErrorCode::InvalidArgument};
 
     auto& info = m_infos[idx];
-    if (!info.available && !is_using_simulator()) return false;
+    if (!info.available) return Error{ErrorCode::NotSupported};
     info.enabled = enabled;
 
 #ifdef __ANDROID__
@@ -287,7 +324,7 @@ bool SensorManager::set_sensor_enabled(SensorType type, bool enabled) {
         }
     }
 #endif
-    return true;
+    return Error::ok();
 }
 
 bool SensorManager::is_sensor_enabled(SensorType type) const noexcept {
@@ -297,10 +334,10 @@ bool SensorManager::is_sensor_enabled(SensorType type) const noexcept {
 
 bool SensorManager::is_sensor_available(SensorType type) const noexcept {
     const auto idx = static_cast<usize>(type);
-    return idx < kSensorTypeCount ? (m_infos[idx].available || is_using_simulator()) : false;
+    return idx < kSensorTypeCount ? m_infos[idx].available : false;
 }
 
-void SensorManager::set_sampling_rate(SensorRate rate) {
+void SensorManager::set_sampling_rate(SensorRate rate) noexcept {
     m_rate = rate;
 #ifdef __ANDROID__
     if (m_android && m_android->queue && !m_paused) {
@@ -319,7 +356,7 @@ void SensorManager::set_sampling_rate(SensorRate rate) {
 }
 
 f32 SensorManager::estimated_sample_rate_hz() const noexcept {
-    if (!is_using_simulator() && m_measured_sample_rate_hz >= 5.0f) {
+    if (m_has_hardware_backend && m_measured_sample_rate_hz >= 5.0f) {
         return m_measured_sample_rate_hz;
     }
     switch (m_rate) {
@@ -331,19 +368,41 @@ f32 SensorManager::estimated_sample_rate_hz() const noexcept {
     return 100.0f;
 }
 
-bool SensorManager::is_using_simulator() const noexcept {
-    return m_force_simulator || !m_has_hardware_backend;
+void SensorManager::set_sea_level_pressure_hpa(f32 qnh_hpa) noexcept {
+    if (keel::is_finite(qnh_hpa) && qnh_hpa > 0.0f) {
+        m_sea_level_pressure_hpa = qnh_hpa;
+    }
 }
 
 void SensorManager::update_frame(f64 dt_seconds) {
     if (m_paused || !keel::is_finite(dt_seconds)) return;
-
-    const f64 clamped_dt = keel::clamp(dt_seconds, 0.001, 0.1);
-    if (is_using_simulator()) {
-        step_simulator(clamped_dt);
-        push_history_sample(m_snapshot);
-    } else {
+    if (m_has_hardware_backend) {
         poll_android_sensors();
+    }
+}
+
+void SensorManager::push_snapshot(const SensorSnapshot& snap) noexcept {
+    if (m_paused) return;
+    m_snapshot = snap;
+    m_snapshot.has_data = true;
+    m_raw_untared_pitch_deg = snap.attitude.pitch_deg;
+    m_raw_untared_roll_deg  = snap.attitude.roll_deg;
+    m_snapshot.attitude.pitch_deg = keel::clamp(
+        m_raw_untared_pitch_deg - (m_has_attitude_tare ? m_pitch_tare_deg : 0.0f),
+        -90.0f,
+        90.0f
+    );
+    m_snapshot.attitude.roll_deg = m_raw_untared_roll_deg - (m_has_attitude_tare ? m_roll_tare_deg : 0.0f);
+    m_snapshot.attitude.heading_deg = wrap_deg_360(m_snapshot.attitude.heading_deg);
+    m_snapshot.attitude_quat = euler_to_quaternion(
+        m_snapshot.attitude.pitch_deg,
+        m_snapshot.attitude.roll_deg,
+        m_snapshot.attitude.yaw_deg
+    );
+    m_snapshot.sea_level_pressure_hpa = m_sea_level_pressure_hpa;
+    if (m_snapshot.pressure_hpa > 0.0f) {
+        m_snapshot.barometric_altitude_meters =
+            pressure_to_altitude_meters(m_snapshot.pressure_hpa, m_sea_level_pressure_hpa);
     }
 }
 
@@ -353,7 +412,6 @@ void SensorManager::poll_android_sensors() {
 
     ASensorEvent ev{};
     bool got_event = false;
-    bool pushed_accel_history = false;
 
     const ScreenOrientation orient = m_screen_orientation;
     const auto remap_to_screen = [orient](f32 x, f32 y, f32 z) noexcept -> Vec3f {
@@ -369,6 +427,7 @@ void SensorManager::poll_android_sensors() {
 
     while (ASensorEventQueue_getEvents(m_android->queue, &ev, 1) > 0) {
         got_event = true;
+        m_snapshot.has_data = true;
         m_snapshot.timestamp_ns = static_cast<u64>(ev.timestamp);
 
         switch (ev.type) {
@@ -421,9 +480,6 @@ void SensorManager::poll_android_sensors() {
                     m_snapshot.attitude.roll_deg,
                     m_snapshot.attitude.yaw_deg
                 );
-
-                push_history_sample(m_snapshot);
-                pushed_accel_history = true;
                 break;
             }
 
@@ -511,106 +567,8 @@ void SensorManager::poll_android_sensors() {
 
     if (got_event) {
         ++m_snapshot.sample_sequence;
-        if (!pushed_accel_history) {
-            push_history_sample(m_snapshot);
-        }
     }
 #endif
-}
-
-void SensorManager::step_simulator(f64 dt_seconds) {
-    m_sim_time_sec += dt_seconds;
-    const f32 t = static_cast<f32>(m_sim_time_sec);
-
-    f32 pitch_deg = m_sim_config.manual_pitch_deg;
-    f32 roll_deg  = m_sim_config.manual_roll_deg;
-    f32 yaw_deg   = m_sim_config.manual_heading_deg;
-
-    if (m_sim_config.animate_motion) {
-        pitch_deg += 8.5f * keel::sin(t * 0.85f) + 2.0f * keel::cos(t * 2.1f);
-        roll_deg  += 18.0f * keel::sin(t * 0.55f) + 3.5f * keel::sin(t * 1.4f);
-        yaw_deg    = wrap_deg_360(m_sim_config.manual_heading_deg + t * 6.0f);
-    }
-
-    m_snapshot.timestamp_ns = monotonic_ns();
-    ++m_snapshot.sample_sequence;
-
-    m_snapshot.attitude_quat = euler_to_quaternion(pitch_deg, roll_deg, yaw_deg);
-    m_raw_untared_pitch_deg = pitch_deg;
-    m_raw_untared_roll_deg  = roll_deg;
-    m_snapshot.attitude.pitch_deg   = keel::clamp(pitch_deg - (m_has_attitude_tare ? m_pitch_tare_deg : 0.0f), -90.0f, 90.0f);
-    m_snapshot.attitude.roll_deg    = roll_deg - (m_has_attitude_tare ? m_roll_tare_deg : 0.0f);
-    m_snapshot.attitude.yaw_deg     = yaw_deg;
-    m_snapshot.attitude.heading_deg = wrap_deg_360(yaw_deg);
-
-    const f32 pitch_rad = pitch_deg * kDegToRad;
-    const f32 roll_rad  = roll_deg  * kDegToRad;
-    const Vec3f grav{
-        kGravityStandard * keel::sin(roll_rad) * keel::cos(pitch_rad),
-        -kGravityStandard * keel::sin(pitch_rad),
-        kGravityStandard * keel::cos(roll_rad) * keel::cos(pitch_rad)
-    };
-    m_snapshot.gravity = grav;
-
-    const f32 vib_omega = 2.0f * keel::as<f32>(keel::kPi) * m_sim_config.vibration_freq_hz;
-    const f32 vib_amp_ms2 = m_sim_config.vibration_amp_g * kGravityStandard;
-    const Vec3f lin_acc{
-        vib_amp_ms2 * keel::sin(vib_omega * t) + 0.35f * vib_amp_ms2 * keel::sin(2.4f * vib_omega * t),
-        vib_amp_ms2 * keel::cos(vib_omega * t * 0.9f),
-        vib_amp_ms2 * 0.7f * keel::sin(vib_omega * t * 1.3f)
-    };
-    m_snapshot.linear_acceleration = lin_acc;
-    m_snapshot.accelerometer = {
-        grav.x + lin_acc.x,
-        grav.y + lin_acc.y,
-        grav.z + lin_acc.z
-    };
-    m_snapshot.g_load = m_snapshot.accelerometer.magnitude() / kGravityStandard;
-    m_snapshot.slip_skid = keel::clamp(keel::sin(roll_rad) * 0.35f, -1.0f, 1.0f);
-
-    if (m_sim_config.animate_motion) {
-        m_snapshot.gyroscope = {
-            (8.5f * 0.85f * kDegToRad) * keel::cos(t * 0.85f),
-            (18.0f * 0.55f * kDegToRad) * keel::cos(t * 0.55f),
-            6.0f * kDegToRad
-        };
-    } else {
-        m_snapshot.gyroscope = {0.0f, 0.0f, 0.0f};
-    }
-
-    const f32 head_rad = m_snapshot.attitude.heading_deg * kDegToRad;
-    m_snapshot.magnetometer = {
-        22.0f * keel::cos(head_rad) + 0.6f * keel::sin(vib_omega * t),
-        22.0f * keel::sin(head_rad) + 0.6f * keel::cos(vib_omega * t),
-        -42.5f + 1.2f * keel::sin(pitch_rad)
-    };
-
-    const f32 prev_alt = m_snapshot.barometric_altitude_meters;
-    const f32 pressure_wave = m_sim_config.animate_motion ? (0.45f * keel::sin(t * 0.25f)) : 0.0f;
-    m_snapshot.pressure_hpa = m_sim_config.sim_pressure_hpa + pressure_wave;
-    m_snapshot.sea_level_pressure_hpa = m_sea_level_pressure_hpa;
-    m_snapshot.barometric_altitude_meters = pressure_to_altitude_meters(m_snapshot.pressure_hpa, m_sea_level_pressure_hpa);
-    m_snapshot.vertical_speed_mps = (dt_seconds > 0.0001)
-        ? static_cast<f32>((m_snapshot.barometric_altitude_meters - prev_alt) / dt_seconds)
-        : 0.0f;
-
-    m_snapshot.ambient_light_lux = keel::max(1.0f, m_sim_config.sim_light_lux + 25.0f * keel::sin(t * 0.4f));
-    m_snapshot.proximity_near = m_sim_config.sim_proximity_near;
-    m_snapshot.proximity_cm = m_sim_config.sim_proximity_near ? 0.0f : 5.0f;
-    if (m_sim_config.animate_motion && keel::is_finite(t) && t >= 0.0f) {
-        m_snapshot.step_count = static_cast<u64>(t * 1.6f);
-    }
-}
-
-void SensorManager::push_history_sample(const SensorSnapshot& snap) {
-    append_ring_sample(m_accel_hist_x, snap.accelerometer.x, kDefaultHistorySamples);
-    append_ring_sample(m_accel_hist_y, snap.accelerometer.y, kDefaultHistorySamples);
-    append_ring_sample(m_accel_hist_z, snap.accelerometer.z, kDefaultHistorySamples);
-    const f32 norm_g = keel::clamp((snap.accelerometer.magnitude() - kGravityStandard) / (2.0f * kGravityStandard), -1.0f, 1.0f);
-    append_ring_sample(m_accel_hist_mag, norm_g, kDefaultHistorySamples);
-    append_ring_sample(m_gyro_hist_mag, keel::clamp(snap.gyroscope.magnitude() / 4.0f, -1.0f, 1.0f), kDefaultHistorySamples);
-    append_ring_sample(m_mag_hist_mag, snap.magnetometer.magnitude(), kDefaultHistorySamples);
-    append_ring_sample(m_baro_alt_hist, snap.barometric_altitude_meters, kDefaultHistorySamples);
 }
 
 void SensorManager::set_attitude_reference(AttitudeReference ref) noexcept {
@@ -681,4 +639,4 @@ EulerAngles SensorManager::quaternion_to_euler(Quaternion q, AttitudeReference r
     return out;
 }
 
-} // namespace keel
+} // namespace keel::mobile

@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(keel_mobile VERSION 0.1.0 LANGUAGES CXX)
+project(keel_mobile VERSION 1.0.0 LANGUAGES CXX)
 
 option(KEEL_MOBILE_NO_EXCEPTIONS_RTTI "Compile keel_mobile without C++ exceptions and RTTI" OFF)
 option(KEEL_MOBILE_BUILD_TESTS "Build keel_mobile unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+
+if( KEEL_MOBILE_BUILD_TESTS AND NOT ANDROID )
+    enable_testing()
+endif()
 
 if( NOT TARGET keel::keel )
     if( KEEL_MOBILE_NO_EXCEPTIONS_RTTI )
@@ -19,7 +23,7 @@ if( NOT TARGET keel::keel )
             FetchContent_Declare(
                 keel
                 GIT_REPOSITORY https://github.com/keelcpp/keel.git
-                GIT_TAG        4b37783925fe7af7a64daaff90f268df267fbbf3
+                GIT_TAG        cb3ae76d5e77343d164c51ddd2240ed1b891df9c
             )
             FetchContent_MakeAvailable(keel)
         endif()
@@ -32,6 +36,7 @@ add_library(keel_mobile STATIC
     src/audio.cpp
     src/camera.cpp
     src/system.cpp
+    src/sim.cpp
 )
 add_library(keel::mobile ALIAS keel_mobile)
 
@@ -123,8 +128,6 @@ install(FILES
 )
 
 if( KEEL_MOBILE_BUILD_TESTS AND NOT ANDROID )
-    enable_testing()
-
     add_executable(test_mobile tests/test_mobile.cpp)
     target_link_libraries(test_mobile PRIVATE keel::mobile)
     if( MSVC )
@@ -151,6 +154,7 @@ if( KEEL_MOBILE_BUILD_TESTS AND NOT ANDROID )
     add_test(
         NAME test_header_purity
         COMMAND ${CMAKE_COMMAND}
+            "-DCMAKE_BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}"
             "-DKEEL_MOBILE_INCLUDE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
             "-DKEEL_CORE_INCLUDE_DIR=${KEEL_CORE_INC_DIR}"
             "-DCOMPILER_PATH=${CMAKE_CXX_COMPILER}"

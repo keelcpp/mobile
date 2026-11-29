@@ -11,7 +11,6 @@ endif()
 
 file(GLOB_RECURSE KEEL_MOBILE_PUBLIC_HEADERS
     "${KEEL_MOBILE_INCLUDE_DIR}/keel/*.h"
-    "${KEEL_MOBILE_INCLUDE_DIR}/keel/*.hpp"
 )
 
 set(ALLOWED_STD_HEADERS "cstddef" "cstdint" "exception" "initializer_list" "new")

@@ -2,6 +2,7 @@
 
 #include "keel/algo.h"
 #include "keel/math.h"
+#include "keel/memory.h"
 #include "keel/number.h"
 
 #if defined(__ANDROID__)
@@ -9,7 +10,6 @@
 #include <jni.h>
 #include <sys/system_properties.h>
 #define KEEL_SYS_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "keel::System", __VA_ARGS__)
-#define KEEL_SYS_LOGW(...) __android_log_print(ANDROID_LOG_WARN, "keel::System", __VA_ARGS__)
 #elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -20,55 +20,92 @@
 #include <windows.h>
 #endif
 
-namespace keel {
+namespace keel::mobile {
 
-SystemBridge::SystemBridge() {
+SystemBridge::SystemBridge(Allocator* alloc)
+    : m_alloc(alloc ? alloc : default_allocator()) {
     for (usize i = 0; i < kPermissionCount; ++i) {
-        m_permissions[i] = PermissionStatus::Granted;
+        m_permissions[i] = PermissionStatus::Unknown;
     }
 }
 
-SystemBridge::~SystemBridge() {
+SystemBridge::~SystemBridge() noexcept {
     shutdown();
 }
 
-bool SystemBridge::initialize(void* jni_env, void* android_activity) {
-    if (m_initialized) return true;
+SystemBridge::SystemBridge(SystemBridge&& other) noexcept
+    : m_alloc(other.m_alloc)
+    , m_jni_env(other.m_jni_env)
+    , m_android_activity(other.m_android_activity)
+    , m_device_info(other.m_device_info)
+    , m_safe_area(other.m_safe_area)
+    , m_screen_orientation(other.m_screen_orientation)
+    , m_battery(other.m_battery)
+    , m_permissions(other.m_permissions)
+    , m_initialized(other.m_initialized)
+    , m_haptics_enabled(other.m_haptics_enabled)
+    , m_haptic_count(other.m_haptic_count)
+    , m_poll_timer_sec(other.m_poll_timer_sec) {
+    other.m_jni_env = nullptr;
+    other.m_android_activity = nullptr;
+    other.m_initialized = false;
+}
+
+SystemBridge& SystemBridge::operator=(SystemBridge&& other) noexcept {
+    if (this != &other) {
+        shutdown();
+        m_alloc = other.m_alloc;
+        m_jni_env = other.m_jni_env;
+        m_android_activity = other.m_android_activity;
+        m_device_info = other.m_device_info;
+        m_safe_area = other.m_safe_area;
+        m_screen_orientation = other.m_screen_orientation;
+        m_battery = other.m_battery;
+        m_permissions = other.m_permissions;
+        m_initialized = other.m_initialized;
+        m_haptics_enabled = other.m_haptics_enabled;
+        m_haptic_count = other.m_haptic_count;
+        m_poll_timer_sec = other.m_poll_timer_sec;
+
+        other.m_jni_env = nullptr;
+        other.m_android_activity = nullptr;
+        other.m_initialized = false;
+    }
+    return *this;
+}
+
+Error SystemBridge::initialize(void* jni_env, void* android_activity) {
+    if (m_initialized) return Error::ok();
 
     if (jni_env) m_jni_env = jni_env;
     if (android_activity) m_android_activity = android_activity;
 
-    query_android_device_info();
-    apply_simulated_cutout_if_needed();
-
-    for (usize i = 0; i < kPermissionCount; ++i) {
-        m_permissions[i] = PermissionStatus::Granted;
-    }
+    query_host_device_info();
     refresh_android_permissions();
     poll_battery_status();
 
     m_initialized = true;
-    return true;
+    return Error::ok();
 }
 
-void SystemBridge::shutdown() {
+void SystemBridge::shutdown() noexcept {
     m_initialized = false;
 }
 
-void SystemBridge::query_android_device_info() {
+void SystemBridge::query_host_device_info() {
 #if defined(__ANDROID__)
-    m_device_info.platform_name = SmallString<64>("Android");
+    m_device_info.platform_name = FixedString<64>("Android");
     m_device_info.is_simulator = false;
 
     char prop_buf[PROP_VALUE_MAX] = {0};
     if (__system_property_get("ro.product.manufacturer", prop_buf) > 0) {
-        m_device_info.manufacturer = SmallString<64>(StringRef(prop_buf));
+        m_device_info.manufacturer = FixedString<64>(StringRef(prop_buf));
     }
     if (__system_property_get("ro.product.model", prop_buf) > 0) {
-        m_device_info.model = SmallString<64>(StringRef(prop_buf));
+        m_device_info.model = FixedString<64>(StringRef(prop_buf));
     }
     if (__system_property_get("ro.build.version.release", prop_buf) > 0) {
-        m_device_info.os_version = SmallString<64>(StringRef(prop_buf));
+        m_device_info.os_version = FixedString<64>(StringRef(prop_buf));
     }
     if (__system_property_get("ro.build.version.sdk", prop_buf) > 0) {
         m_device_info.sdk_int = parse_i32(StringRef(prop_buf)).value_or(0);
@@ -78,19 +115,15 @@ void SystemBridge::query_android_device_info() {
                   m_device_info.model.c_str(),
                   m_device_info.os_version.c_str(),
                   m_device_info.sdk_int);
-#else
-#if defined(_WIN32)
-    m_device_info.platform_name = SmallString<64>("Windows (Mobile Sim)");
+#elif defined(_WIN32)
+    m_device_info.platform_name = FixedString<64>("Windows");
+    m_device_info.is_simulator = false;
 #elif defined(__APPLE__)
-    m_device_info.platform_name = SmallString<64>("macOS / iOS (Mobile Sim)");
+    m_device_info.platform_name = FixedString<64>("Apple");
+    m_device_info.is_simulator = false;
 #else
-    m_device_info.platform_name = SmallString<64>("Linux (Mobile Sim)");
-#endif
-    m_device_info.manufacturer = SmallString<64>("Keel");
-    m_device_info.model = SmallString<64>("Pro Mobile Simulator");
-    m_device_info.os_version = SmallString<64>("15.0");
-    m_device_info.sdk_int = 35;
-    m_device_info.is_simulator = true;
+    m_device_info.platform_name = FixedString<64>("Linux");
+    m_device_info.is_simulator = false;
 #endif
 }
 
@@ -112,10 +145,10 @@ void SystemBridge::poll_battery_status() {
                     if (bm_cls) {
                         jmethodID get_int_prop = env->GetMethodID(bm_cls, "getIntProperty", "(I)I");
                         if (get_int_prop) {
-                            // BATTERY_PROPERTY_CAPACITY = 4
                             const jint cap = env->CallIntMethod(bm_obj, get_int_prop, 4);
                             if (!env->ExceptionCheck() && cap >= 0 && cap <= 100) {
                                 m_battery.level_pct = static_cast<f32>(cap);
+                                m_battery.has_battery = true;
                             }
                         }
                         jmethodID is_charging = env->GetMethodID(bm_cls, "isCharging", "()Z");
@@ -136,22 +169,14 @@ void SystemBridge::poll_battery_status() {
 #elif defined(_WIN32)
     SYSTEM_POWER_STATUS sps{};
     if (GetSystemPowerStatus(&sps)) {
-        if (sps.BatteryLifePercent <= 100) {
+        const bool no_system_battery = (sps.BatteryFlag & 128) != 0;
+        if (!no_system_battery && sps.BatteryLifePercent <= 100) {
             m_battery.level_pct = static_cast<f32>(sps.BatteryLifePercent);
-        } else {
-            m_battery.level_pct = 86.0f;
+            m_battery.has_battery = true;
         }
         m_battery.is_charging = (sps.ACLineStatus == 1) || ((sps.BatteryFlag & 8) != 0);
-    } else {
-        m_battery.level_pct = 86.0f;
     }
-#else
-    m_battery.level_pct = 86.0f;
 #endif
-
-    if (m_device_info.is_simulator) {
-        m_battery.temperature_c = 29.0f + 1.5f * keel::sin(static_cast<f32>(m_haptic_count) * 0.2f);
-    }
 }
 
 void SystemBridge::refresh_android_permissions() {
@@ -166,14 +191,14 @@ void SystemBridge::refresh_android_permissions() {
     if (check_self) {
         for (usize i = 0; i < kPermissionCount; ++i) {
             const auto perm = static_cast<Permission>(i);
-            const char* perm_str = android_permission_string(perm);
-            if (!perm_str || perm_str[0] == '\0') continue;
+            const StringRef perm_str = android_permission_string(perm);
+            if (perm_str.empty()) continue;
 
-            jstring jperm = env->NewStringUTF(perm_str);
+            FixedString<64> perm_buf(perm_str);
+            jstring jperm = env->NewStringUTF(perm_buf.c_str());
             const jint res = env->CallIntMethod(activity, check_self, jperm);
             env->DeleteLocalRef(jperm);
             if (!env->ExceptionCheck()) {
-                // PackageManager.PERMISSION_GRANTED == 0
                 m_permissions[i] = (res == 0) ? PermissionStatus::Granted : PermissionStatus::Denied;
             } else {
                 env->ExceptionClear();
@@ -181,30 +206,13 @@ void SystemBridge::refresh_android_permissions() {
         }
     }
     env->DeleteLocalRef(activity_cls);
-#endif
-}
-
-void SystemBridge::apply_simulated_cutout_if_needed() noexcept {
-    if (m_simulate_cutout) {
-        if (m_screen_orientation == ScreenOrientation::Portrait ||
-            m_screen_orientation == ScreenOrientation::PortraitUpsideDown) {
-            m_safe_area = SafeAreaInsets{28.0f, 0.0f, 16.0f, 0.0f};
-        } else {
-            m_safe_area = SafeAreaInsets{0.0f, 28.0f, 14.0f, 28.0f};
+#else
+    for (usize i = 0; i < kPermissionCount; ++i) {
+        if (m_permissions[i] == PermissionStatus::Unknown) {
+            m_permissions[i] = PermissionStatus::Granted;
         }
-    } else {
-        m_safe_area = SafeAreaInsets{0.0f, 0.0f, 0.0f, 0.0f};
     }
-}
-
-void SystemBridge::set_screen_orientation(ScreenOrientation orientation) noexcept {
-    m_screen_orientation = orientation;
-    apply_simulated_cutout_if_needed();
-}
-
-void SystemBridge::set_simulate_mobile_cutout(bool enabled) noexcept {
-    m_simulate_cutout = enabled;
-    apply_simulated_cutout_if_needed();
+#endif
 }
 
 void SystemBridge::update_frame(f64 dt_seconds) {
@@ -230,7 +238,7 @@ void SystemBridge::set_permission_status(Permission perm, PermissionStatus statu
     }
 }
 
-const char* SystemBridge::android_permission_string(Permission perm) noexcept {
+StringRef SystemBridge::android_permission_string(Permission perm) noexcept {
     switch (perm) {
         case Permission::Camera:         return "android.permission.CAMERA";
         case Permission::RecordAudio:    return "android.permission.RECORD_AUDIO";
@@ -239,8 +247,9 @@ const char* SystemBridge::android_permission_string(Permission perm) noexcept {
         case Permission::BodySensors:    return "android.permission.BODY_SENSORS";
         case Permission::Bluetooth:      return "android.permission.BLUETOOTH_CONNECT";
         case Permission::Notifications:  return "android.permission.POST_NOTIFICATIONS";
-        default:                         return "";
+        case Permission::Count:          break;
     }
+    return {};
 }
 
 StringRef SystemBridge::permission_display_name(Permission perm) noexcept {
@@ -252,8 +261,9 @@ StringRef SystemBridge::permission_display_name(Permission perm) noexcept {
         case Permission::BodySensors:    return "Body & Motion Sensors";
         case Permission::Bluetooth:      return "Bluetooth Devices";
         case Permission::Notifications:  return "Notifications";
-        default:                         return "Unknown";
+        case Permission::Count:          break;
     }
+    return "Unknown";
 }
 
 void SystemBridge::request_permission(Permission perm, PermissionCallback callback) {
@@ -269,9 +279,10 @@ void SystemBridge::request_permission(Permission perm, PermissionCallback callba
         auto activity = static_cast<jobject>(m_android_activity);
         jclass activity_cls = env->GetObjectClass(activity);
         if (activity_cls) {
-            const char* perm_str = android_permission_string(perm);
+            const StringRef perm_str = android_permission_string(perm);
+            FixedString<64> perm_buf(perm_str);
             jmethodID check_self = env->GetMethodID(activity_cls, "checkSelfPermission", "(Ljava/lang/String;)I");
-            jstring jperm = env->NewStringUTF(perm_str);
+            jstring jperm = env->NewStringUTF(perm_buf.c_str());
             if (check_self && env->CallIntMethod(activity, check_self, jperm) == 0) {
                 env->DeleteLocalRef(jperm);
                 env->DeleteLocalRef(activity_cls);
@@ -294,18 +305,21 @@ void SystemBridge::request_permission(Permission perm, PermissionCallback callba
             env->DeleteLocalRef(jperm);
             env->DeleteLocalRef(activity_cls);
             if (env->ExceptionCheck()) env->ExceptionClear();
+            return;
         }
     }
 #endif
 
-    m_permissions[idx] = PermissionStatus::Granted;
+    if (m_permissions[idx] == PermissionStatus::Unknown) {
+        m_permissions[idx] = PermissionStatus::Granted;
+    }
     if (callback) {
-        callback(perm, PermissionStatus::Granted);
+        callback(perm, m_permissions[idx]);
     }
 }
 
-void SystemBridge::trigger_haptic(HapticStyle style) {
-    if (!m_haptics_enabled) return;
+Error SystemBridge::trigger_haptic(HapticStyle style) noexcept {
+    if (!m_haptics_enabled) return Error::ok();
 
     u32 duration_ms = 12;
     switch (style) {
@@ -317,12 +331,12 @@ void SystemBridge::trigger_haptic(HapticStyle style) {
         case HapticStyle::Warning:   duration_ms = 40; break;
         case HapticStyle::Error:     duration_ms = 60; break;
     }
-    vibrate_ms(duration_ms);
+    return vibrate_ms(duration_ms);
 }
 
-void SystemBridge::vibrate_ms(u32 duration_ms) {
-    if (!m_haptics_enabled || duration_ms == 0) return;
-    m_haptic_count++;
+Error SystemBridge::vibrate_ms(u32 duration_ms) noexcept {
+    if (!m_haptics_enabled || duration_ms == 0) return Error::ok();
+    ++m_haptic_count;
 
 #if defined(__ANDROID__)
     if (m_jni_env && m_android_activity) {
@@ -352,45 +366,49 @@ void SystemBridge::vibrate_ms(u32 duration_ms) {
         }
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
+            return Error{ErrorCode::IoError};
         }
     }
 #endif
+    return Error::ok();
 }
 
-void SystemBridge::show_native_toast(StringRef message, bool long_duration) {
+Error SystemBridge::show_native_toast(StringRef message, bool long_duration) {
+    if (message.empty()) return Error{ErrorCode::InvalidArgument};
 #if defined(__ANDROID__)
-    if (m_jni_env && m_android_activity && !message.empty()) {
-        auto* env = static_cast<JNIEnv*>(m_jni_env);
-        auto activity = static_cast<jobject>(m_android_activity);
-        jclass toast_cls = env->FindClass("android/widget/Toast");
-        if (toast_cls) {
-            jmethodID make_text = env->GetStaticMethodID(
-                toast_cls,
-                "makeText",
-                "(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;"
-            );
-            jmethodID show_method = env->GetMethodID(toast_cls, "show", "()V");
-            if (make_text && show_method) {
-                SmallString<256> msg_buf(message);
-                jstring jmsg = env->NewStringUTF(msg_buf.c_str());
-                jobject toast_obj = env->CallStaticObjectMethod(
-                    toast_cls, make_text, activity, jmsg, static_cast<jint>(long_duration ? 1 : 0));
-                env->DeleteLocalRef(jmsg);
-                if (!env->ExceptionCheck() && toast_obj) {
-                    env->CallVoidMethod(toast_obj, show_method);
-                    env->DeleteLocalRef(toast_obj);
-                }
-            }
-            env->DeleteLocalRef(toast_cls);
-        }
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
+    if (!m_jni_env || !m_android_activity) return Error{ErrorCode::NotSupported};
+    auto* env = static_cast<JNIEnv*>(m_jni_env);
+    auto activity = static_cast<jobject>(m_android_activity);
+    jclass toast_cls = env->FindClass("android/widget/Toast");
+    if (!toast_cls) return Error{ErrorCode::NotSupported};
+
+    jmethodID make_text = env->GetStaticMethodID(
+        toast_cls,
+        "makeText",
+        "(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;"
+    );
+    jmethodID show_method = env->GetMethodID(toast_cls, "show", "()V");
+    if (make_text && show_method) {
+        SmallString<256> msg_buf(message);
+        jstring jmsg = env->NewStringUTF(msg_buf.c_str());
+        jobject toast_obj = env->CallStaticObjectMethod(
+            toast_cls, make_text, activity, jmsg, static_cast<jint>(long_duration ? 1 : 0));
+        env->DeleteLocalRef(jmsg);
+        if (!env->ExceptionCheck() && toast_obj) {
+            env->CallVoidMethod(toast_obj, show_method);
+            env->DeleteLocalRef(toast_obj);
         }
     }
+    env->DeleteLocalRef(toast_cls);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return Error{ErrorCode::IoError};
+    }
+    return Error::ok();
 #else
-    (void)message;
     (void)long_duration;
+    return Error{ErrorCode::NotSupported};
 #endif
 }
 
-} // namespace keel
+} // namespace keel::mobile

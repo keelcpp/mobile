@@ -3,7 +3,7 @@
 #include "keel/core.h"
 #include "keel/string.h"
 
-namespace keel {
+namespace keel::mobile {
 
 struct Vec2f {
     f32 x = 0.0f;
@@ -108,20 +108,21 @@ enum class HapticStyle : u8 {
 
 // Real-time device battery and thermal telemetry.
 struct BatteryStatus {
-    f32 level_pct = 100.0f;    // Battery charge [0..100]%
+    f32 level_pct = 0.0f;      // Battery charge [0..100]%
     bool is_charging = false;  // True when plugged into AC/USB/Wireless charger
-    f32 temperature_c = 28.5f; // Battery temperature in Celsius
-    f32 voltage_mv = 4150.0f;  // Battery voltage in millivolts
+    bool has_battery = false;  // True when battery telemetry is available
+    f32 temperature_c = 0.0f;  // Battery temperature in Celsius
+    f32 voltage_mv = 0.0f;     // Battery voltage in millivolts
 };
 
-// Summary information about the host mobile device or simulator.
+// Summary information about the host mobile device.
 struct DeviceInfo {
-    SmallString<64> platform_name{"Android"};
-    SmallString<64> manufacturer{"Generic"};
-    SmallString<64> model{"Mobile Device"};
-    SmallString<64> os_version{"14"};
-    i32 sdk_int = 34;
+    FixedString<64> platform_name{};
+    FixedString<64> manufacturer{};
+    FixedString<64> model{};
+    FixedString<64> os_version{};
+    i32 sdk_int = 0;
     bool is_simulator = false;
 };
 
-} // namespace keel
+} // namespace keel::mobile

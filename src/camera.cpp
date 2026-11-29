@@ -21,7 +21,7 @@
 #define KEEL_CAM_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "keel::Camera", __VA_ARGS__)
 #endif
 
-namespace keel {
+namespace keel::mobile {
 
 namespace {
 
@@ -33,15 +33,11 @@ inline u8 clamp_byte(i32 v) noexcept {
 }
 #endif
 
-inline u8 clamp_byte_f32(f32 v) noexcept {
-    if (!(v > 0.0f)) return 0;
-    if (v >= 255.0f) return 255;
-    return static_cast<u8>(v + 0.5f);
-}
 } // namespace
 
 #if defined(__ANDROID__)
 struct CameraService::AndroidCameraState {
+    Allocator* alloc = nullptr;
     ACameraManager* manager = nullptr;
     ACameraDevice* device = nullptr;
     AImageReader* image_reader = nullptr;
@@ -52,7 +48,7 @@ struct CameraService::AndroidCameraState {
     ACaptureSessionOutput* session_output = nullptr;
     ACameraCaptureSession* capture_session = nullptr;
 
-    keel::Mutex frame_mutex;
+    keel::Mutex frame_mutex{};
     Array<u8> latest_rgb;
     u32 latest_width = 0;
     u32 latest_height = 0;
@@ -61,8 +57,10 @@ struct CameraService::AndroidCameraState {
 
     i32 sensor_orientation_deg = 90;
     CameraFacing facing = CameraFacing::Back;
-    SmallString<64> camera_id{};
+    FixedString<64> camera_id{};
     bool torch_supported = false;
+
+    explicit AndroidCameraState(Allocator* a) : alloc(a), latest_rgb(a) {}
 
     static void on_device_disconnected(void* context, ACameraDevice* /*device*/) {
         auto* self = static_cast<AndroidCameraState*>(context);
@@ -119,7 +117,7 @@ struct CameraService::AndroidCameraState {
             const u32 dst_h = static_cast<u32>(swap_wh ? src_w : src_h);
             const bool mirror_x = (self->facing == CameraFacing::Front);
 
-            Array<u8> rgb(static_cast<usize>(dst_w) * static_cast<usize>(dst_h) * 3u);
+            Array<u8> rgb(static_cast<usize>(dst_w) * static_cast<usize>(dst_h) * 3u, self->alloc);
 
             for (i32 sy = 0; sy < src_h; ++sy) {
                 const u8* y_row = y_data + sy * y_row_stride;
@@ -176,22 +174,88 @@ struct CameraService::AndroidCameraState {
     }
 };
 #else
-struct CameraService::AndroidCameraState {};
+struct CameraService::AndroidCameraState {
+    explicit AndroidCameraState(Allocator* /*alloc*/) noexcept {}
+};
 #endif
 
-CameraService::CameraService() = default;
+CameraService::CameraService(Allocator* alloc)
+    : m_alloc(alloc ? alloc : default_allocator())
+    , m_rgb_pixels(m_alloc) {}
 
-CameraService::~CameraService() {
+CameraService::~CameraService() noexcept {
     shutdown();
 }
 
-bool CameraService::initialize() {
-    if (m_initialized) return true;
+CameraService::CameraService(CameraService&& other) noexcept
+    : m_alloc(other.m_alloc)
+    , m_android_cam(other.m_android_cam)
+    , m_devices(keel::move(other.m_devices))
+    , m_active_device_index(other.m_active_device_index)
+    , m_display_rotation_deg(other.m_display_rotation_deg)
+    , m_frame_width(other.m_frame_width)
+    , m_frame_height(other.m_frame_height)
+    , m_rgb_pixels(keel::move(other.m_rgb_pixels))
+    , m_frame_sequence(other.m_frame_sequence)
+    , m_measured_fps(other.m_measured_fps)
+    , m_initialized(other.m_initialized)
+    , m_streaming(other.m_streaming)
+    , m_paused(other.m_paused)
+    , m_torch_enabled(other.m_torch_enabled)
+    , m_flash_mode(other.m_flash_mode)
+    , m_focus_point(other.m_focus_point)
+    , m_exposure_ev(other.m_exposure_ev)
+    , m_zoom_factor(other.m_zoom_factor)
+    , m_captured_photos(other.m_captured_photos)
+    , m_retry_timer_sec(other.m_retry_timer_sec)
+    , m_fps_accum_sec(other.m_fps_accum_sec)
+    , m_fps_frame_count(other.m_fps_frame_count) {
+    other.m_android_cam = nullptr;
+    other.m_initialized = false;
+    other.m_streaming = false;
+}
 
-    m_devices.clear();
+CameraService& CameraService::operator=(CameraService&& other) noexcept {
+    if (this != &other) {
+        shutdown();
+        m_alloc = other.m_alloc;
+        m_android_cam = other.m_android_cam;
+        m_devices = keel::move(other.m_devices);
+        m_active_device_index = other.m_active_device_index;
+        m_display_rotation_deg = other.m_display_rotation_deg;
+        m_frame_width = other.m_frame_width;
+        m_frame_height = other.m_frame_height;
+        m_rgb_pixels = keel::move(other.m_rgb_pixels);
+        m_frame_sequence = other.m_frame_sequence;
+        m_measured_fps = other.m_measured_fps;
+        m_initialized = other.m_initialized;
+        m_streaming = other.m_streaming;
+        m_paused = other.m_paused;
+        m_torch_enabled = other.m_torch_enabled;
+        m_flash_mode = other.m_flash_mode;
+        m_focus_point = other.m_focus_point;
+        m_exposure_ev = other.m_exposure_ev;
+        m_zoom_factor = other.m_zoom_factor;
+        m_captured_photos = other.m_captured_photos;
+        m_retry_timer_sec = other.m_retry_timer_sec;
+        m_fps_accum_sec = other.m_fps_accum_sec;
+        m_fps_frame_count = other.m_fps_frame_count;
+
+        other.m_android_cam = nullptr;
+        other.m_initialized = false;
+        other.m_streaming = false;
+    }
+    return *this;
+}
+
+Error CameraService::initialize() {
+    if (m_initialized) return Error::ok();
+
+    if (!m_alloc) m_alloc = default_allocator();
 
 #if defined(__ANDROID__)
-    m_android_cam = new AndroidCameraState();
+    m_android_cam = m_alloc->create<AndroidCameraState>(m_alloc);
+    if (!m_android_cam) return Error{ErrorCode::OutOfRange};
     m_android_cam->manager = ACameraManager_create();
     if (m_android_cam->manager) {
         ACameraIdList* id_list = nullptr;
@@ -207,7 +271,7 @@ bool CameraService::initialize() {
 
                 CameraDeviceInfo info{};
                 info.device_index = static_cast<u32>(m_devices.size());
-                info.android_camera_id = SmallString<64>(StringRef(id_str));
+                info.android_camera_id = FixedString<64>(StringRef(id_str));
                 info.preferred_width = 640;
                 info.preferred_height = 480;
                 info.preferred_fps = 30.0f;
@@ -218,16 +282,16 @@ bool CameraService::initialize() {
                     const u8 facing = entry.data.u8[0];
                     if (facing == ACAMERA_LENS_FACING_FRONT) {
                         info.facing = CameraFacing::Front;
-                        info.name = SmallString<64>("Front Selfie Camera");
+                        info.name = FixedString<64>("Front Selfie Camera");
                     } else if (facing == ACAMERA_LENS_FACING_EXTERNAL) {
                         info.facing = CameraFacing::External;
-                        info.name = SmallString<64>("External USB Camera");
+                        info.name = FixedString<64>("External USB Camera");
                     } else {
                         info.facing = CameraFacing::Back;
-                        info.name = SmallString<64>("Rear Main Camera");
+                        info.name = FixedString<64>("Rear Main Camera");
                     }
                 } else {
-                    info.name = SmallString<64>("Android Camera");
+                    info.name = FixedString<64>("Android Camera");
                 }
 
                 if (ACameraMetadata_getConstEntry(chars, ACAMERA_SENSOR_ORIENTATION, &entry) == ACAMERA_OK && entry.count > 0) {
@@ -256,39 +320,11 @@ bool CameraService::initialize() {
     }
 #endif
 
-    // Always append Rear & Front synthetic cameras if not already present so desktop & unit tests work seamlessly
-    if (m_devices.empty()) {
-        CameraDeviceInfo back_sim{};
-        back_sim.device_index = 0;
-        back_sim.name = SmallString<64>("Optical Test Camera (Rear 1x)");
-        back_sim.facing = CameraFacing::Back;
-        back_sim.sensor_orientation_deg = 90;
-        back_sim.has_flash_unit = true;
-        back_sim.preferred_width = 360;
-        back_sim.preferred_height = 480;
-        back_sim.preferred_fps = 60.0f;
-        back_sim.is_synthetic = true;
-        m_devices.push_back(keel::move(back_sim));
-
-        CameraDeviceInfo front_sim{};
-        front_sim.device_index = 1;
-        front_sim.name = SmallString<64>("Optical Test Camera (Front Selfie)");
-        front_sim.facing = CameraFacing::Front;
-        front_sim.sensor_orientation_deg = 270;
-        front_sim.has_flash_unit = false;
-        front_sim.preferred_width = 360;
-        front_sim.preferred_height = 480;
-        front_sim.preferred_fps = 60.0f;
-        front_sim.is_synthetic = true;
-        m_devices.push_back(keel::move(front_sim));
-    }
-
     m_initialized = true;
-    open_camera(0, m_devices[0].preferred_width, m_devices[0].preferred_height);
-    return true;
+    return Error::ok();
 }
 
-void CameraService::shutdown() {
+void CameraService::shutdown() noexcept {
     close_camera();
 #if defined(__ANDROID__)
     if (m_android_cam) {
@@ -296,7 +332,9 @@ void CameraService::shutdown() {
             ACameraManager_delete(m_android_cam->manager);
             m_android_cam->manager = nullptr;
         }
-        delete m_android_cam;
+        if (m_alloc) {
+            m_alloc->destroy(m_android_cam);
+        }
         m_android_cam = nullptr;
     }
 #endif
@@ -305,15 +343,11 @@ void CameraService::shutdown() {
 }
 
 void CameraService::register_external_device(const CameraDeviceInfo& dev) {
-    // Replace synthetic devices if registering first real external hardware device
-    if (!m_devices.empty() && m_devices[0].is_synthetic) {
-        m_devices.clear();
-    }
     CameraDeviceInfo copy{};
     copy.device_index = static_cast<u32>(m_devices.size());
     copy.platform_camera_id = dev.platform_camera_id;
-    copy.android_camera_id = SmallString<64>(dev.android_camera_id.as_ref());
-    copy.name = SmallString<64>(dev.name.as_ref());
+    copy.android_camera_id = FixedString<64>(dev.android_camera_id.as_ref());
+    copy.name = FixedString<64>(dev.name.as_ref());
     copy.facing = dev.facing;
     copy.sensor_orientation_deg = dev.sensor_orientation_deg;
     copy.has_flash_unit = dev.has_flash_unit;
@@ -324,14 +358,26 @@ void CameraService::register_external_device(const CameraDeviceInfo& dev) {
     m_devices.push_back(keel::move(copy));
 }
 
-void CameraService::push_external_rgb_frame(ArrayRef<u8> rgb, u32 width, u32 height, usize row_stride) {
+Error CameraService::push_external_rgb_frame(ByteRef rgb, u32 width, u32 height, usize row_stride) {
     static constexpr u32 kMaxFrameDim = 16384u;
-    if (width == 0 || height == 0 || width > kMaxFrameDim || height > kMaxFrameDim || rgb.empty()) return;
+    if (width == 0 || height == 0 || rgb.empty()) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (width > kMaxFrameDim || height > kMaxFrameDim) {
+        return Error{ErrorCode::Overflow};
+    }
 
     const usize packed_row = static_cast<usize>(width) * 3u;
+    if (row_stride != 0 && row_stride < packed_row) {
+        return Error{ErrorCode::InvalidArgument};
+    }
     const usize stride = (row_stride >= packed_row) ? row_stride : packed_row;
-    if (rgb.size() < packed_row) return;
-    if (height > 1u && (rgb.size() - packed_row) / stride < static_cast<usize>(height - 1u)) return;
+    if (rgb.size() < packed_row) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (height > 1u && (rgb.size() - packed_row) / stride < static_cast<usize>(height - 1u)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
 
     m_frame_width = width;
     m_frame_height = height;
@@ -344,19 +390,20 @@ void CameraService::push_external_rgb_frame(ArrayRef<u8> rgb, u32 width, u32 hei
         keel::mem_copy(m_rgb_pixels.data(), rgb.data(), total_bytes);
     } else {
         for (u32 y = 0; y < height; ++y) {
-            keel::mem_copy(m_rgb_pixels.data() + static_cast<usize>(y) * packed_row,
-                        rgb.data() + static_cast<usize>(y) * stride,
-                        packed_row);
+            keel::mem_copy(
+                m_rgb_pixels.data() + static_cast<usize>(y) * packed_row,
+                rgb.data() + static_cast<usize>(y) * stride,
+                packed_row
+            );
         }
     }
 
-    m_using_synthetic = false;
-    m_got_external_frame = true;
-    m_fps_frame_count++;
-    compute_frame_histograms();
+    ++m_frame_sequence;
+    ++m_fps_frame_count;
+    return Error::ok();
 }
 
-bool CameraService::open_android_camera(const CameraDeviceInfo& dev, i32 width, i32 height) {
+bool CameraService::open_android_camera(const CameraDeviceInfo& dev, u32 width, u32 height) {
 #if defined(__ANDROID__)
     if (!m_android_cam || !m_android_cam->manager || dev.android_camera_id.empty()) {
         return false;
@@ -371,8 +418,8 @@ bool CameraService::open_android_camera(const CameraDeviceInfo& dev, i32 width, 
     m_android_cam->device_disconnected.store(false, keel::MemoryOrder::Release);
     m_android_cam->has_new_frame.store(false, keel::MemoryOrder::Release);
 
-    const i32 req_w = keel::max(width, height);
-    const i32 req_h = keel::min(width, height);
+    const i32 req_w = static_cast<i32>(keel::max(width, height));
+    const i32 req_h = static_cast<i32>(keel::min(width, height));
 
     media_status_t mstatus = AImageReader_new(req_w, req_h, AIMAGE_FORMAT_YUV_420_888, 3, &m_android_cam->image_reader);
     if (mstatus != AMEDIA_OK || !m_android_cam->image_reader) {
@@ -455,7 +502,7 @@ bool CameraService::open_android_camera(const CameraDeviceInfo& dev, i32 width, 
 #endif
 }
 
-void CameraService::close_android_camera() {
+void CameraService::close_android_camera() noexcept {
 #if defined(__ANDROID__)
     if (!m_android_cam) return;
 
@@ -498,82 +545,60 @@ void CameraService::close_android_camera() {
 #endif
 }
 
-bool CameraService::open_camera(usize device_index, i32 width, i32 height) {
+Error CameraService::open_camera(usize device_index, u32 width, u32 height) {
     if (!m_initialized) {
-        initialize();
+        KEEL_TRY(initialize());
     }
-    if (m_devices.empty()) return false;
+    if (m_devices.empty()) return Error{ErrorCode::NotFound};
+    if (device_index >= m_devices.size()) return Error{ErrorCode::OutOfRange};
+    if (width == 0 || height == 0) return Error{ErrorCode::InvalidArgument};
 
     close_camera();
-
-    if (device_index >= m_devices.size()) {
-        device_index = 0;
-    }
     m_active_device_index = device_index;
 
-#if defined(__ANDROID__)
     const auto& dev = m_devices[device_index];
-    if (!dev.is_synthetic) {
-        if (open_android_camera(dev, width, height)) {
-            m_using_synthetic = false;
-            m_got_external_frame = false;
-            m_frame_width = 360;
-            m_frame_height = 480;
-            m_rgb_pixels.resize(static_cast<usize>(m_frame_width) * static_cast<usize>(m_frame_height) * 3u, 0);
-            m_streaming = true;
-            m_paused = false;
-            generate_procedural_frame(0.0);
-            compute_frame_histograms();
-            return true;
+    if (!dev.is_synthetic && !dev.android_camera_id.empty()) {
+        if (!open_android_camera(dev, width, height)) {
+            return Error{ErrorCode::IoError};
         }
     }
-#endif
 
-    m_using_synthetic = true;
-    m_got_external_frame = false;
-    m_frame_width = static_cast<u32>(keel::clamp(width > 0 ? width : 360, 120, 1920));
-    m_frame_height = static_cast<u32>(keel::clamp(height > 0 ? height : 480, 120, 1920));
-    if (m_frame_width > m_frame_height) {
-        keel::swap(m_frame_width, m_frame_height);
-    }
+    m_frame_width = keel::clamp<u32>(width, 16u, 16384u);
+    m_frame_height = keel::clamp<u32>(height, 16u, 16384u);
+    m_rgb_pixels.clear();
     m_rgb_pixels.resize(static_cast<usize>(m_frame_width) * static_cast<usize>(m_frame_height) * 3u, 0);
     m_streaming = true;
     m_paused = false;
-    generate_procedural_frame(0.0);
-    compute_frame_histograms();
-    return true;
+    return Error::ok();
 }
 
-void CameraService::close_camera() {
+void CameraService::close_camera() noexcept {
     close_android_camera();
     m_streaming = false;
     m_paused = false;
-    m_got_external_frame = false;
 }
 
-void CameraService::set_paused(bool paused) {
-    m_paused = paused;
-}
-
-bool CameraService::switch_camera_facing() {
-    if (m_devices.size() <= 1) return false;
+Error CameraService::switch_camera_facing() {
+    if (m_devices.size() <= 1u) return Error{ErrorCode::NotFound};
     const usize next_idx = (m_active_device_index + 1u) % m_devices.size();
-    return open_camera(next_idx, static_cast<i32>(m_frame_width), static_cast<i32>(m_frame_height));
+    const u32 w = m_frame_width > 0 ? m_frame_width : m_devices[next_idx].preferred_width;
+    const u32 h = m_frame_height > 0 ? m_frame_height : m_devices[next_idx].preferred_height;
+    return open_camera(next_idx, w, h);
 }
 
-const CameraDeviceInfo* CameraService::active_device() const noexcept {
+Result<CameraDeviceInfo> CameraService::active_device() const noexcept {
     if (m_active_device_index < m_devices.size()) {
-        return &m_devices[m_active_device_index];
+        return m_devices[m_active_device_index];
     }
-    return nullptr;
+    return Error{ErrorCode::NotFound};
 }
 
-void CameraService::set_flash_mode(FlashMode mode) {
+void CameraService::set_flash_mode(FlashMode mode) noexcept {
     m_flash_mode = mode;
     set_torch_enabled(mode == FlashMode::Torch);
 }
 
-void CameraService::set_torch_enabled(bool enabled) {
+void CameraService::set_torch_enabled(bool enabled) noexcept {
     m_torch_enabled = enabled;
 #if defined(__ANDROID__)
     if (m_android_cam && m_android_cam->capture_request && m_android_cam->capture_session &&
@@ -614,12 +639,19 @@ void CameraService::set_zoom_factor(f32 zoom) noexcept {
     m_zoom_factor = keel::clamp(zoom, 1.0f, 8.0f);
 }
 
-bool CameraService::capture_snapshot() {
-    if (m_rgb_pixels.empty()) return false;
-    m_last_captured_rgb.resize(m_rgb_pixels.size());
-    keel::mem_copy(m_last_captured_rgb.data(), m_rgb_pixels.data(), m_rgb_pixels.size());
-    m_captured_photos++;
-    return true;
+Result<CameraFrame> CameraService::capture_snapshot(Allocator* alloc) {
+    if (!m_streaming || m_rgb_pixels.empty() || m_frame_width == 0 || m_frame_height == 0) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    Allocator* a = alloc ? alloc : m_alloc;
+    CameraFrame out{};
+    out.width = m_frame_width;
+    out.height = m_frame_height;
+    out.rgb = Array<u8>(a);
+    out.rgb.resize(m_rgb_pixels.size());
+    keel::mem_copy(out.rgb.data(), m_rgb_pixels.data(), m_rgb_pixels.size());
+    ++m_captured_photos;
+    return out;
 }
 
 void CameraService::update_frame(f64 dt_seconds) {
@@ -628,25 +660,16 @@ void CameraService::update_frame(f64 dt_seconds) {
     const f64 clamped_dt = keel::is_finite(dt_seconds) ? keel::clamp(dt_seconds, 0.0, 0.1) : 0.0;
     m_fps_accum_sec += clamped_dt;
 
-    bool new_frame = false;
-
 #if defined(__ANDROID__)
-    if (m_android_cam && m_using_synthetic && m_active_device_index < m_devices.size() &&
-        !m_devices[m_active_device_index].is_synthetic) {
-        m_retry_timer_sec += clamped_dt;
-        if (m_retry_timer_sec >= 1.5) {
-            m_retry_timer_sec = 0.0;
-            const auto& dev = m_devices[m_active_device_index];
-            if (open_android_camera(dev, dev.preferred_width, dev.preferred_height)) {
-                m_using_synthetic = false;
-            }
-        }
-    }
-
-    if (m_android_cam && !m_using_synthetic) {
+    if (m_android_cam) {
         if (m_android_cam->device_disconnected.load(keel::MemoryOrder::Acquire)) {
             close_android_camera();
-            m_using_synthetic = true;
+            m_retry_timer_sec += clamped_dt;
+            if (m_retry_timer_sec >= 1.5 && m_active_device_index < m_devices.size()) {
+                m_retry_timer_sec = 0.0;
+                const auto& dev = m_devices[m_active_device_index];
+                (void)open_android_camera(dev, dev.preferred_width, dev.preferred_height);
+            }
         } else if (m_android_cam->has_new_frame.exchange(false, keel::MemoryOrder::AcqRel)) {
             keel::LockGuard<keel::Mutex> lock(m_android_cam->frame_mutex);
             if (!m_android_cam->latest_rgb.empty() &&
@@ -655,190 +678,18 @@ void CameraService::update_frame(f64 dt_seconds) {
                 m_frame_width = m_android_cam->latest_width;
                 m_frame_height = m_android_cam->latest_height;
                 m_rgb_pixels = keel::move(m_android_cam->latest_rgb);
-                new_frame = true;
-                m_fps_frame_count++;
+                ++m_frame_sequence;
+                ++m_fps_frame_count;
             }
         }
     }
 #endif
 
-    if (m_using_synthetic && !m_got_external_frame) {
-        generate_procedural_frame(clamped_dt);
-        new_frame = true;
-        m_fps_frame_count++;
-    }
-
     if (m_fps_accum_sec >= 0.5) {
-        m_stats.fps = static_cast<f32>(static_cast<f64>(m_fps_frame_count) / m_fps_accum_sec);
+        m_measured_fps = static_cast<f32>(static_cast<f64>(m_fps_frame_count) / m_fps_accum_sec);
         m_fps_accum_sec = 0.0;
         m_fps_frame_count = 0;
     }
-
-    if (new_frame) {
-        compute_frame_histograms();
-    }
 }
 
-void CameraService::generate_procedural_frame(f64 dt_seconds) {
-    m_sim_time_sec += dt_seconds;
-    const u32 w = m_frame_width;
-    const u32 h = m_frame_height;
-    if (w == 0 || h == 0) return;
-
-    const usize total_bytes = static_cast<usize>(w) * static_cast<usize>(h) * 3u;
-    if (m_rgb_pixels.size() != total_bytes) {
-        m_rgb_pixels.resize(total_bytes);
-    }
-
-    const bool is_front = (active_device() && active_device()->facing == CameraFacing::Front);
-    const f32 ev_gain = keel::pow(2.0f, m_exposure_ev * 0.5f) * (m_torch_enabled ? 1.25f : 1.0f);
-    const f32 zoom = m_zoom_factor;
-    const f32 t = static_cast<f32>(m_sim_time_sec);
-
-    const f32 target_cx = 0.5f + 0.22f * keel::cos(t * 0.9f) * (is_front ? -1.0f : 1.0f);
-    const f32 target_cy = 0.46f + 0.16f * keel::sin(t * 1.3f);
-
-    static constexpr u8 kBars[7][3] = {
-        {215, 215, 215}, // White
-        {215, 215,  24}, // Yellow
-        { 24, 215, 215}, // Cyan
-        { 24, 215,  24}, // Green
-        {215,  24, 215}, // Magenta
-        {215,  24,  24}, // Red
-        { 24,  24, 215}  // Blue
-    };
-
-    const f32 inv_w = 1.0f / static_cast<f32>(w);
-    const f32 inv_h = 1.0f / static_cast<f32>(h);
-    const f32 aspect = static_cast<f32>(w) / static_cast<f32>(h);
-
-    for (u32 y = 0; y < h; ++y) {
-        const f32 v_raw = (static_cast<f32>(y) + 0.5f) * inv_h;
-        const f32 v = (v_raw - m_focus_point.y) / zoom + m_focus_point.y;
-        u8* row_ptr = m_rgb_pixels.data() + static_cast<usize>(y) * static_cast<usize>(w) * 3u;
-
-        for (u32 x = 0; x < w; ++x) {
-            const f32 u_raw = (static_cast<f32>(x) + 0.5f) * inv_w;
-            const f32 u = (u_raw - m_focus_point.x) / zoom + m_focus_point.x;
-
-            f32 r = 24.0f;
-            f32 g = 28.0f;
-            f32 b = 36.0f;
-
-            if (v < 0.20f) {
-                const i32 bar_idx = keel::clamp(static_cast<i32>(u * 7.0f), 0, 6);
-                const i32 idx = is_front ? (6 - bar_idx) : bar_idx;
-                r = static_cast<f32>(kBars[idx][0]);
-                g = static_cast<f32>(kBars[idx][1]);
-                b = static_cast<f32>(kBars[idx][2]);
-            } else if (v > 0.85f) {
-                const f32 luma = keel::clamp(u * 255.0f, 0.0f, 255.0f);
-                r = luma;
-                g = luma;
-                b = luma;
-            } else {
-                const f32 sky = 1.0f - (v - 0.20f) / 0.65f;
-                r = 26.0f + 38.0f * sky;
-                g = 34.0f + 56.0f * sky;
-                b = 48.0f + 85.0f * sky;
-
-                const f32 gx = keel::fmod(u * 12.0f + 100.0f, 1.0f);
-                const f32 gy = keel::fmod(v * 16.0f + 100.0f, 1.0f);
-                if (gx < 0.035f || gy < 0.035f) {
-                    r += 18.0f;
-                    g += 24.0f;
-                    b += 30.0f;
-                }
-
-                const f32 dx = (u - target_cx) * aspect;
-                const f32 dy = (v - target_cy);
-                const f32 dist = keel::sqrt(dx * dx + dy * dy);
-                if (dist < 0.16f) {
-                    const f32 angle = keel::atan2(dy, dx) + t * 0.6f;
-                    const f32 spoke = keel::cos(angle * 12.0f);
-                    const f32 star_val = (spoke > 0.0f) ? 225.0f : 42.0f;
-                    const f32 ring_edge = keel::abs(dist - 0.155f);
-                    if (ring_edge < 0.006f) {
-                        r = 46.0f;
-                        g = 215.0f;
-                        b = 145.0f;
-                    } else if (dist < 0.02f) {
-                        r = 245.0f;
-                        g = 90.0f;
-                        b = 75.0f;
-                    } else {
-                        r = star_val * (is_front ? 0.88f : 1.0f);
-                        g = star_val * 0.95f;
-                        b = star_val;
-                    }
-                }
-            }
-
-            const f32 vig_dx = (u_raw - 0.5f) * 1.35f;
-            const f32 vig_dy = (v_raw - 0.5f) * 1.35f;
-            const f32 vig = keel::clamp(1.0f - 0.28f * (vig_dx * vig_dx + vig_dy * vig_dy), 0.55f, 1.0f);
-
-            row_ptr[x * 3u + 0] = clamp_byte_f32(r * vig * ev_gain);
-            row_ptr[x * 3u + 1] = clamp_byte_f32(g * vig * ev_gain);
-            row_ptr[x * 3u + 2] = clamp_byte_f32(b * vig * ev_gain);
-        }
-    }
-}
-
-void CameraService::compute_frame_histograms() {
-    keel::mem_zero(m_stats.hist_luma, sizeof(m_stats.hist_luma));
-    keel::mem_zero(m_stats.hist_r, sizeof(m_stats.hist_r));
-    keel::mem_zero(m_stats.hist_g, sizeof(m_stats.hist_g));
-    keel::mem_zero(m_stats.hist_b, sizeof(m_stats.hist_b));
-
-    m_stats.width = m_frame_width;
-    m_stats.height = m_frame_height;
-    m_stats.frame_sequence++;
-
-    const usize pixel_count = static_cast<usize>(m_frame_width) * static_cast<usize>(m_frame_height);
-    if (pixel_count == 0 || m_rgb_pixels.size() < pixel_count * 3u) {
-        m_rgba_pixels.clear();
-        m_stats.mean_luminance = 0.0f;
-        m_stats.contrast_rms = 0.0f;
-        return;
-    }
-
-    if (m_rgba_pixels.size() != pixel_count) {
-        m_rgba_pixels.resize(pixel_count);
-    }
-
-    const u8* rgb = m_rgb_pixels.data();
-    u32* rgba = m_rgba_pixels.data();
-    f64 sum_luma = 0.0;
-    f64 sum_luma_sq = 0.0;
-
-    for (usize i = 0; i < pixel_count; ++i) {
-        const u8 r = rgb[i * 3u + 0];
-        const u8 g = rgb[i * 3u + 1];
-        const u8 b = rgb[i * 3u + 2];
-        rgba[i] = static_cast<u32>(r) |
-                  (static_cast<u32>(g) << 8) |
-                  (static_cast<u32>(b) << 16) |
-                  0xFF000000u;
-
-        // ITU-R BT.709 integer approximation: Y = (54*R + 183*G + 19*B) >> 8
-        const u32 y = (54u * r + 183u * g + 19u * b) >> 8u;
-        const u8 luma = static_cast<u8>(keel::min<u32>(y, 255u));
-
-        m_stats.hist_r[r]++;
-        m_stats.hist_g[g]++;
-        m_stats.hist_b[b]++;
-        m_stats.hist_luma[luma]++;
-
-        sum_luma += static_cast<f64>(luma);
-        sum_luma_sq += static_cast<f64>(luma) * static_cast<f64>(luma);
-    }
-
-    const f64 inv_n = 1.0 / static_cast<f64>(pixel_count);
-    const f64 mean = sum_luma * inv_n;
-    const f64 variance = keel::max(0.0, sum_luma_sq * inv_n - mean * mean);
-    m_stats.mean_luminance = static_cast<f32>(mean);
-    m_stats.contrast_rms = static_cast<f32>(keel::sqrt(variance));
-}
-
-} // namespace keel
+} // namespace keel::mobile
