@@ -38,7 +38,7 @@ public:
     void update_frame(f64 dt_seconds);
 
     // Device & OS Info
-    [[nodiscard]] const DeviceInfo& device_info() const noexcept { return m_device_info; }
+    [[nodiscard]] const DeviceInfo& device_info() const noexcept KEEL_LIFETIMEBOUND { return m_device_info; }
     void set_device_info(const DeviceInfo& info) noexcept { m_device_info = info; }
 
     // Runtime Permissions
@@ -62,7 +62,7 @@ public:
     void set_screen_orientation(ScreenOrientation orientation) noexcept { m_screen_orientation = orientation; }
 
     // Battery & Thermal
-    [[nodiscard]] const BatteryStatus& battery_status() const noexcept { return m_battery; }
+    [[nodiscard]] const BatteryStatus& battery_status() const noexcept KEEL_LIFETIMEBOUND { return m_battery; }
     void set_battery_status(const BatteryStatus& status) noexcept { m_battery = status; }
 
     // Native OS Toast

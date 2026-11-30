@@ -116,8 +116,8 @@ public:
     // Injects an external or simulator-produced snapshot (applies active attitude tare and QNH).
     void push_snapshot(const SensorSnapshot& snap) noexcept;
 
-    [[nodiscard]] const SensorSnapshot& snapshot() const noexcept { return m_snapshot; }
-    [[nodiscard]] ArrayRef<SensorInfo> sensor_infos() const noexcept {
+    [[nodiscard]] const SensorSnapshot& snapshot() const noexcept KEEL_LIFETIMEBOUND { return m_snapshot; }
+    [[nodiscard]] ArrayRef<SensorInfo> sensor_infos() const noexcept KEEL_LIFETIMEBOUND {
         return ArrayRef<SensorInfo>(m_infos.data(), m_infos.size());
     }
 

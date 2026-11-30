@@ -35,8 +35,8 @@ public:
     ImuSimulator() noexcept = default;
     explicit ImuSimulator(const SensorSimConfig& cfg) noexcept : m_config(cfg) {}
 
-    [[nodiscard]] SensorSimConfig& config() noexcept { return m_config; }
-    [[nodiscard]] const SensorSimConfig& config() const noexcept { return m_config; }
+    [[nodiscard]] SensorSimConfig& config() noexcept KEEL_LIFETIMEBOUND { return m_config; }
+    [[nodiscard]] const SensorSimConfig& config() const noexcept KEEL_LIFETIMEBOUND { return m_config; }
 
     [[nodiscard]] SensorSnapshot step(f64 dt_seconds, f32 sea_level_pressure_hpa = 1013.25f) noexcept;
     void reset() noexcept {
@@ -63,13 +63,13 @@ public:
     void push(const SensorSnapshot& snap);
     void clear() noexcept;
 
-    [[nodiscard]] ArrayRef<f32> accel_x() const noexcept { return m_accel_x; }
-    [[nodiscard]] ArrayRef<f32> accel_y() const noexcept { return m_accel_y; }
-    [[nodiscard]] ArrayRef<f32> accel_z() const noexcept { return m_accel_z; }
-    [[nodiscard]] ArrayRef<f32> accel_magnitude() const noexcept { return m_accel_mag; }
-    [[nodiscard]] ArrayRef<f32> gyro_magnitude() const noexcept { return m_gyro_mag; }
-    [[nodiscard]] ArrayRef<f32> mag_magnitude() const noexcept { return m_mag_mag; }
-    [[nodiscard]] ArrayRef<f32> baro_altitude() const noexcept { return m_baro_alt; }
+    [[nodiscard]] ArrayRef<f32> accel_x() const noexcept KEEL_LIFETIMEBOUND { return m_accel_x; }
+    [[nodiscard]] ArrayRef<f32> accel_y() const noexcept KEEL_LIFETIMEBOUND { return m_accel_y; }
+    [[nodiscard]] ArrayRef<f32> accel_z() const noexcept KEEL_LIFETIMEBOUND { return m_accel_z; }
+    [[nodiscard]] ArrayRef<f32> accel_magnitude() const noexcept KEEL_LIFETIMEBOUND { return m_accel_mag; }
+    [[nodiscard]] ArrayRef<f32> gyro_magnitude() const noexcept KEEL_LIFETIMEBOUND { return m_gyro_mag; }
+    [[nodiscard]] ArrayRef<f32> mag_magnitude() const noexcept KEEL_LIFETIMEBOUND { return m_mag_mag; }
+    [[nodiscard]] ArrayRef<f32> baro_altitude() const noexcept KEEL_LIFETIMEBOUND { return m_baro_alt; }
 
 private:
     usize m_max_samples = kDefaultMaxSamples;

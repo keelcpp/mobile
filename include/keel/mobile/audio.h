@@ -52,7 +52,7 @@ public:
     void update_frame(f64 dt_seconds);
 
     [[nodiscard]] u32 sample_rate() const noexcept { return m_sample_rate; }
-    [[nodiscard]] ArrayRef<f32> waveform_samples() const noexcept { return m_waveform; }
+    [[nodiscard]] ArrayRef<f32> waveform_samples() const noexcept KEEL_LIFETIMEBOUND { return m_waveform; }
     [[nodiscard]] u64 sample_sequence() const noexcept { return m_sample_sequence; }
 
 private:

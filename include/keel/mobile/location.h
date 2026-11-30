@@ -55,8 +55,8 @@ public:
     // Injects an external or simulator-produced GNSS fix and updates breadcrumb track.
     [[nodiscard]] Error push_fix(const LocationFix& fix);
 
-    [[nodiscard]] const LocationFix& latest_fix() const noexcept { return m_latest_fix; }
-    [[nodiscard]] ArrayRef<GeoCoord> breadcrumb_track() const noexcept { return m_track_history; }
+    [[nodiscard]] const LocationFix& latest_fix() const noexcept KEEL_LIFETIMEBOUND { return m_latest_fix; }
+    [[nodiscard]] ArrayRef<GeoCoord> breadcrumb_track() const noexcept KEEL_LIFETIMEBOUND { return m_track_history; }
 
     void clear_breadcrumb_track() noexcept {
         m_track_history.clear();

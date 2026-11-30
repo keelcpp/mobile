@@ -76,14 +76,14 @@ public:
 
     void update_frame(f64 dt_seconds);
 
-    [[nodiscard]] ArrayRef<CameraDeviceInfo> devices() const noexcept { return m_devices; }
+    [[nodiscard]] ArrayRef<CameraDeviceInfo> devices() const noexcept KEEL_LIFETIMEBOUND { return m_devices; }
     [[nodiscard]] usize active_device_index() const noexcept { return m_active_device_index; }
     [[nodiscard]] bool has_active_device() const noexcept { return m_active_device_index < m_devices.size(); }
     [[nodiscard]] Result<CameraDeviceInfo> active_device() const noexcept;
 
     [[nodiscard]] u32 frame_width() const noexcept { return m_frame_width; }
     [[nodiscard]] u32 frame_height() const noexcept { return m_frame_height; }
-    [[nodiscard]] ByteRef rgb_pixels() const noexcept { return m_rgb_pixels; }
+    [[nodiscard]] ByteRef rgb_pixels() const noexcept KEEL_LIFETIMEBOUND { return m_rgb_pixels; }
     [[nodiscard]] u64 frame_sequence() const noexcept { return m_frame_sequence; }
     [[nodiscard]] f32 measured_fps() const noexcept { return m_measured_fps; }
 

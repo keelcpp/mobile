@@ -23,7 +23,7 @@ if( NOT TARGET keel::keel )
             FetchContent_Declare(
                 keel
                 GIT_REPOSITORY https://github.com/keelcpp/keel.git
-                GIT_TAG        [main 09b2db0] Standardize keel core API 1.0  16 files changed, 202 insertions(+), 229 deletions(-) PUSHED keel -> 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623
+                GIT_TAG        190d26cd7c07543d6b75b7e0275ae36bb18bc8d0
             )
             FetchContent_MakeAvailable(keel)
         endif()
@@ -61,7 +61,7 @@ if( ANDROID )
     find_library(ANDROID_CAMERA2NDK_LIB camera2ndk REQUIRED)
     find_library(ANDROID_MEDIANDK_LIB mediandk REQUIRED)
     find_library(ANDROID_AAUDIO_LIB aaudio REQUIRED)
-    target_link_libraries(keel_mobile PUBLIC
+    target_link_libraries(keel_mobile PRIVATE
         ${ANDROID_LIB}
         ${ANDROID_LOG_LIB}
         ${ANDROID_CAMERA2NDK_LIB}
