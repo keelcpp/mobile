@@ -18,7 +18,9 @@ f32 Vec3f::magnitude() const noexcept {
 
 namespace {
 
+#ifdef __ANDROID__
 constexpr f32 kGravityStandard = 9.80665f;
+#endif
 constexpr f32 kRadToDeg = 180.0f / keel::as<f32>(keel::kPi);
 constexpr f32 kDegToRad = keel::as<f32>(keel::kPi) / 180.0f;
 

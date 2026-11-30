@@ -10,7 +10,6 @@ namespace keel::mobile::sim {
 namespace {
 
 constexpr f32 kGravityStandard = 9.80665f;
-constexpr f32 kRadToDeg = 180.0f / keel::as<f32>(keel::kPi);
 constexpr f32 kDegToRad = keel::as<f32>(keel::kPi) / 180.0f;
 
 [[nodiscard]] f32 wrap_deg_360(f32 deg) noexcept {
