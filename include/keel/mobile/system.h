@@ -15,7 +15,7 @@ namespace keel::mobile {
 // - Native OS Toast notifications (Android JNI android.widget.Toast)
 class SystemBridge {
 public:
-    static constexpr usize kPermissionCount = static_cast<usize>(Permission::Count);
+    static constexpr usize kPermissionCount = mobile::kPermissionCount;
     using PermissionCallback = Function<void(Permission, PermissionStatus)>;
 
     explicit SystemBridge(Allocator* alloc = nullptr);

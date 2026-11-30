@@ -129,7 +129,10 @@ public:
     void set_noise_floor_db(f32 noise_db) noexcept { m_noise_db = noise_db; }
     [[nodiscard]] f32 noise_floor_db() const noexcept { return m_noise_db; }
 
-    void generate(MutArrayRef<f32> out_samples, u32 sample_rate, f64 dt_seconds = 0.0) noexcept;
+    void generate(u32 sample_rate, f64 dt_seconds, MutArrayRef<f32> out_samples) noexcept;
+    void generate(u32 sample_rate, MutArrayRef<f32> out_samples) noexcept {
+        generate(sample_rate, 0.0, out_samples);
+    }
 
 private:
     f32 m_freq_hz = 1000.0f;

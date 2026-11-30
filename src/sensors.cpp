@@ -86,7 +86,6 @@ constexpr i32 kAndroidTypeStepCounter        = 19;
         case SensorType::AmbientLight:       return kAndroidTypeLight;
         case SensorType::Proximity:          return kAndroidTypeProximity;
         case SensorType::StepCounter:        return kAndroidTypeStepCounter;
-        case SensorType::Count:              break;
     }
     return -1;
 }

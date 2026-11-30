@@ -18,9 +18,10 @@ enum class SensorType : u8 {
     Barometer,          // Atmospheric pressure (hPa / mbar) & barometric altitude (m)
     AmbientLight,       // Ambient illuminance (lux)
     Proximity,          // Proximity distance (cm) & near/far flag
-    StepCounter,        // Cumulative pedometer steps
-    Count
+    StepCounter         // Cumulative pedometer steps
 };
+
+inline constexpr usize kSensorTypeCount = 10;
 
 // Reference frame for computing Pitch and Roll from device attitude.
 enum class AttitudeReference : u8 {
@@ -81,7 +82,7 @@ struct SensorSnapshot {
 // Native Hardware Sensor Manager (Android NDK ASensorManager + external/simulator snapshot injection).
 class SensorManager {
 public:
-    static constexpr usize kSensorTypeCount = static_cast<usize>(SensorType::Count);
+    static constexpr usize kSensorTypeCount = mobile::kSensorTypeCount;
 
     explicit SensorManager(Allocator* alloc = nullptr);
     ~SensorManager() noexcept;
@@ -136,7 +137,7 @@ public:
     [[nodiscard]] static f32 pressure_to_altitude_meters(f32 pressure_hpa, f32 sea_level_hpa = 1013.25f) noexcept;
     [[nodiscard]] static EulerAngles quaternion_to_euler(
         Quaternion q,
-        AttitudeReference ref = AttitudeReference::FlatTable
+        AttitudeReference ref = AttitudeReference::Handheld
     ) noexcept;
 
 private:

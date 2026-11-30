@@ -83,9 +83,10 @@ enum class Permission : u8 {
     CoarseLocation,
     BodySensors,
     Bluetooth,
-    Notifications,
-    Count
+    Notifications
 };
+
+inline constexpr usize kPermissionCount = 7;
 
 // Authorization status of a runtime permission.
 enum class PermissionStatus : u8 {

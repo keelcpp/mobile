@@ -39,6 +39,9 @@ struct CameraFrame {
     u32 width = 0;
     u32 height = 0;
     Array<u8> rgb{};
+
+    CameraFrame() noexcept = default;
+    explicit CameraFrame(Allocator* alloc) noexcept : rgb(alloc) {}
 };
 
 // Mobile Camera HAL Service (Android Camera2 NDK + external/simulator frame injection).

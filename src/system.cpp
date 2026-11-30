@@ -247,7 +247,6 @@ StringRef SystemBridge::android_permission_string(Permission perm) noexcept {
         case Permission::BodySensors:    return "android.permission.BODY_SENSORS";
         case Permission::Bluetooth:      return "android.permission.BLUETOOTH_CONNECT";
         case Permission::Notifications:  return "android.permission.POST_NOTIFICATIONS";
-        case Permission::Count:          break;
     }
     return {};
 }
@@ -261,7 +260,6 @@ StringRef SystemBridge::permission_display_name(Permission perm) noexcept {
         case Permission::BodySensors:    return "Body & Motion Sensors";
         case Permission::Bluetooth:      return "Bluetooth Devices";
         case Permission::Notifications:  return "Notifications";
-        case Permission::Count:          break;
     }
     return "Unknown";
 }

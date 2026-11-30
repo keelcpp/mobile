@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(keel_mobile VERSION 1.0.0 LANGUAGES CXX)
 
 option(KEEL_MOBILE_NO_EXCEPTIONS_RTTI "Compile keel_mobile without C++ exceptions and RTTI" OFF)
@@ -23,7 +23,7 @@ if( NOT TARGET keel::keel )
             FetchContent_Declare(
                 keel
                 GIT_REPOSITORY https://github.com/keelcpp/keel.git
-                GIT_TAG        cb3ae76d5e77343d164c51ddd2240ed1b891df9c
+                GIT_TAG        [main 09b2db0] Standardize keel core API 1.0  16 files changed, 202 insertions(+), 229 deletions(-) PUSHED keel -> 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623
             )
             FetchContent_MakeAvailable(keel)
         endif()
@@ -45,6 +45,7 @@ set_target_properties(keel_mobile PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
+    POSITION_INDEPENDENT_CODE ON
 )
 
 target_include_directories(keel_mobile PUBLIC
@@ -86,13 +87,18 @@ else()
     endif()
 endif()
 
+set(KEEL_MOBILE_RUN_STANDALONE OFF)
+if( KEEL_MOBILE_BUILD_TESTS AND NOT ANDROID )
+    set(KEEL_MOBILE_RUN_STANDALONE ON)
+endif()
+
 if(COMMAND keel_enforce_guidelines)
     keel_enforce_guidelines(keel_mobile
         SCOPE ALL
         BAN_RAW_INTS ALL
         BAN_RAW_FLOATS ALL
         HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        STANDALONE_HEADERS ${KEEL_MOBILE_BUILD_TESTS}
+        STANDALONE_HEADERS ${KEEL_MOBILE_RUN_STANDALONE}
         TEST_NAME test_guidelines_headers
         WARNINGS OFF
     )

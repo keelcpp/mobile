@@ -389,7 +389,7 @@ Result<AudioSpectrumAnalysis> analyze_audio_window(ArrayRef<f32> samples, u32 sa
     return out;
 }
 
-void AudioSignalGenerator::generate(MutArrayRef<f32> out_samples, u32 sample_rate, f64 dt_seconds) noexcept {
+void AudioSignalGenerator::generate(u32 sample_rate, f64 dt_seconds, MutArrayRef<f32> out_samples) noexcept {
     if (out_samples.empty() || sample_rate == 0) return;
 
     const f64 safe_dt = keel::is_finite(dt_seconds) ? keel::clamp(dt_seconds, 0.0, 1.0) : 0.0;

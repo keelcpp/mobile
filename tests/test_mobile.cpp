@@ -207,7 +207,11 @@ void test_audio() {
 
     keel::Array<keel::f32> chunk(1024);
     for (keel::i32 i = 0; i < 6; ++i) {
-        gen.generate(keel::MutArrayRef<keel::f32>(chunk), 48000, 1.0 / 60.0);
+        if (i == 0) {
+            gen.generate(48000, keel::MutArrayRef<keel::f32>(chunk));
+        } else {
+            gen.generate(48000, 1.0 / 60.0, keel::MutArrayRef<keel::f32>(chunk));
+        }
         audio.push_samples(keel::ArrayRef<keel::f32>(chunk));
     }
 

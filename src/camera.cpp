@@ -181,6 +181,7 @@ struct CameraService::AndroidCameraState {
 
 CameraService::CameraService(Allocator* alloc)
     : m_alloc(alloc ? alloc : default_allocator())
+    , m_devices(m_alloc)
     , m_rgb_pixels(m_alloc) {}
 
 CameraService::~CameraService() noexcept {
@@ -644,10 +645,9 @@ Result<CameraFrame> CameraService::capture_snapshot(Allocator* alloc) {
         return Error{ErrorCode::InvalidArgument};
     }
     Allocator* a = alloc ? alloc : m_alloc;
-    CameraFrame out{};
+    CameraFrame out(a);
     out.width = m_frame_width;
     out.height = m_frame_height;
-    out.rgb = Array<u8>(a);
     out.rgb.resize(m_rgb_pixels.size());
     keel::mem_copy(out.rgb.data(), m_rgb_pixels.data(), m_rgb_pixels.size());
     ++m_captured_photos;
