@@ -160,7 +160,7 @@ bool LocationService::poll_android_location() {
                     const f32 brg = env->CallFloatMethod(location_obj, get_brg);
 
                     m_latest_fix.coord = {lat, lon};
-                    m_latest_fix.altitude_meters = static_cast<f32>(alt);
+                    m_latest_fix.altitude_meters = as<f32>(alt);
                     m_latest_fix.horizontal_accuracy_m = keel::max(1.0f, acc);
                     m_latest_fix.speed_mps = spd;
                     m_latest_fix.course_deg = brg;
@@ -242,7 +242,7 @@ f32 LocationService::bearing_degrees(GeoCoord a, GeoCoord b) noexcept {
     f64 brg = keel::fmod(keel::atan2(y, x) * kRadToDeg, 360.0);
     if (brg < 0.0) brg += 360.0;
     if (brg >= 360.0) brg = 0.0;
-    return static_cast<f32>(brg);
+    return as<f32>(brg);
 }
 
 } // namespace keel::mobile

@@ -147,7 +147,7 @@ void SystemBridge::poll_battery_status() {
                         if (get_int_prop) {
                             const jint cap = env->CallIntMethod(bm_obj, get_int_prop, 4);
                             if (!env->ExceptionCheck() && cap >= 0 && cap <= 100) {
-                                m_battery.level_pct = static_cast<f32>(cap);
+                                m_battery.level_pct = as<f32>(cap);
                                 m_battery.has_battery = true;
                             }
                         }
@@ -171,7 +171,7 @@ void SystemBridge::poll_battery_status() {
     if (GetSystemPowerStatus(&sps)) {
         const bool no_system_battery = (sps.BatteryFlag & 128) != 0;
         if (!no_system_battery && sps.BatteryLifePercent <= 100) {
-            m_battery.level_pct = static_cast<f32>(sps.BatteryLifePercent);
+            m_battery.level_pct = as<f32>(sps.BatteryLifePercent);
             m_battery.has_battery = true;
         }
         m_battery.is_charging = (sps.ACLineStatus == 1) || ((sps.BatteryFlag & 8) != 0);
@@ -226,13 +226,13 @@ void SystemBridge::update_frame(f64 dt_seconds) {
 }
 
 PermissionStatus SystemBridge::permission_status(Permission perm) const noexcept {
-    const usize idx = static_cast<usize>(perm);
+    const usize idx = as<usize>(keel::to_underlying(perm));
     if (idx >= kPermissionCount) return PermissionStatus::Denied;
     return m_permissions[idx];
 }
 
 void SystemBridge::set_permission_status(Permission perm, PermissionStatus status) noexcept {
-    const usize idx = static_cast<usize>(perm);
+    const usize idx = as<usize>(keel::to_underlying(perm));
     if (idx < kPermissionCount) {
         m_permissions[idx] = status;
     }
@@ -265,7 +265,7 @@ StringRef SystemBridge::permission_display_name(Permission perm) noexcept {
 }
 
 void SystemBridge::request_permission(Permission perm, PermissionCallback callback) {
-    const usize idx = static_cast<usize>(perm);
+    const usize idx = as<usize>(keel::to_underlying(perm));
     if (idx >= kPermissionCount) {
         if (callback) callback(perm, PermissionStatus::Denied);
         return;

@@ -278,7 +278,7 @@ void SensorManager::shutdown() noexcept {
 
 void SensorManager::register_sensor_infos(ArrayRef<SensorInfo> infos) noexcept {
     for (usize i = 0; i < infos.size(); ++i) {
-        const usize idx = static_cast<usize>(infos[i].type);
+        const usize idx = as<usize>(keel::to_underlying(infos[i].type));
         if (idx < kSensorTypeCount) {
             m_infos[idx] = infos[i];
         }
@@ -307,7 +307,7 @@ void SensorManager::set_paused(bool paused) noexcept {
 }
 
 Error SensorManager::set_sensor_enabled(SensorType type, bool enabled) noexcept {
-    const auto idx = static_cast<usize>(type);
+    const auto idx = as<usize>(keel::to_underlying(type));
     if (idx >= kSensorTypeCount) return Error{ErrorCode::InvalidArgument};
 
     auto& info = m_infos[idx];
@@ -329,12 +329,12 @@ Error SensorManager::set_sensor_enabled(SensorType type, bool enabled) noexcept 
 }
 
 bool SensorManager::is_sensor_enabled(SensorType type) const noexcept {
-    const auto idx = static_cast<usize>(type);
+    const auto idx = as<usize>(keel::to_underlying(type));
     return idx < kSensorTypeCount ? m_infos[idx].enabled : false;
 }
 
 bool SensorManager::is_sensor_available(SensorType type) const noexcept {
-    const auto idx = static_cast<usize>(type);
+    const auto idx = as<usize>(keel::to_underlying(type));
     return idx < kSensorTypeCount ? m_infos[idx].available : false;
 }
 
@@ -424,12 +424,12 @@ void SensorManager::poll_android_sensors() {
         }
     };
 
-    const bool has_accelerometer = m_infos[static_cast<usize>(SensorType::Accelerometer)].available;
+    const bool has_accelerometer = m_infos[as<usize>(keel::to_underlying(SensorType::Accelerometer))].available;
 
     while (ASensorEventQueue_getEvents(m_android->queue, &ev, 1) > 0) {
         got_event = true;
         m_snapshot.has_data = true;
-        m_snapshot.timestamp_ns = static_cast<u64>(ev.timestamp);
+        m_snapshot.timestamp_ns = as<u64>(ev.timestamp);
 
         switch (ev.type) {
             case kAndroidTypeAccelerometer: {
@@ -439,7 +439,7 @@ void SensorManager::poll_android_sensors() {
 
                 f32 dt_accel = 0.01f;
                 if (m_android->last_accel_timestamp_ns > 0 && ev.timestamp > m_android->last_accel_timestamp_ns) {
-                    const f32 raw_dt = static_cast<f32>(ev.timestamp - m_android->last_accel_timestamp_ns) * 1e-9f;
+                    const f32 raw_dt = as<f32>(ev.timestamp - m_android->last_accel_timestamp_ns) * 1e-9f;
                     if (raw_dt >= 0.0005f && raw_dt <= 0.25f) {
                         dt_accel = raw_dt;
                         const f32 inst_rate_hz = keel::clamp(1.0f / raw_dt, 5.0f, 500.0f);
@@ -526,7 +526,7 @@ void SensorManager::poll_android_sensors() {
                 const f32 new_alt = pressure_to_altitude_meters(ev.pressure, m_sea_level_pressure_hpa);
                 if (m_android->has_prev_baro_altitude && m_android->last_baro_timestamp_ns > 0 &&
                     ev.timestamp > m_android->last_baro_timestamp_ns) {
-                    const f32 dt_baro = static_cast<f32>(ev.timestamp - m_android->last_baro_timestamp_ns) * 1e-9f;
+                    const f32 dt_baro = as<f32>(ev.timestamp - m_android->last_baro_timestamp_ns) * 1e-9f;
                     if (dt_baro >= 0.005f && dt_baro <= 2.0f) {
                         const f32 raw_vs = (new_alt - m_android->prev_baro_altitude_meters) / dt_baro;
                         m_snapshot.vertical_speed_mps += 0.25f * (raw_vs - m_snapshot.vertical_speed_mps);
@@ -547,11 +547,11 @@ void SensorManager::poll_android_sensors() {
 
             case kAndroidTypeProximity:
                 m_snapshot.proximity_cm = ev.distance;
-                m_snapshot.proximity_near = (ev.distance < m_infos[static_cast<usize>(SensorType::Proximity)].max_range);
+                m_snapshot.proximity_near = (ev.distance < m_infos[as<usize>(keel::to_underlying(SensorType::Proximity))].max_range);
                 break;
 
             case kAndroidTypeStepCounter: {
-                const auto raw_steps = static_cast<u64>(ev.u64.step_counter);
+                const auto raw_steps = as<u64>(ev.u64.step_counter);
                 if (!m_android->has_initial_steps) {
                     m_android->initial_step_offset = raw_steps;
                     m_android->has_initial_steps = true;

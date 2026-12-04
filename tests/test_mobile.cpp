@@ -121,7 +121,7 @@ void test_camera() {
     const keel::u32 w = cam.frame_width();
     const keel::u32 h = cam.frame_height();
     CHECK(w == 360u && h == 480u);
-    CHECK(cam.rgb_pixels().size() == static_cast<keel::usize>(w) * static_cast<keel::usize>(h) * 3u);
+    CHECK(cam.rgb_pixels().size() == keel::as<keel::usize>(w) * keel::as<keel::usize>(h) * 3u);
 
     const auto stats_r = sim::compute_frame_stats(cam.rgb_pixels(), w, h);
     CHECK(stats_r.is_ok());
@@ -131,11 +131,11 @@ void test_camera() {
         for (keel::usize i = 0; i < 256; ++i) {
             hist_sum += stats.hist_luma[i];
         }
-        CHECK(hist_sum == static_cast<keel::u64>(w) * static_cast<keel::u64>(h));
+        CHECK(hist_sum == keel::as<keel::u64>(w) * keel::as<keel::u64>(h));
         CHECK(stats.mean_luminance > 5.0f && stats.mean_luminance < 250.0f);
     }
 
-    keel::Array<keel::u32> rgba(static_cast<keel::usize>(w) * static_cast<keel::usize>(h), arena.allocator());
+    keel::Array<keel::u32> rgba(keel::as<keel::usize>(w) * keel::as<keel::usize>(h), arena.allocator());
     CHECK(sim::rgb_to_rgba(cam.rgb_pixels(), w, h, keel::MutArrayRef<keel::u32>(rgba)).is_ok());
 
     cam.set_torch_enabled(true);
@@ -331,7 +331,7 @@ void test_hardening_edge_cases() {
     CHECK(audio.initialize(48000, false).is_ok());
     keel::Array<keel::f32> clean_sine(1024, 0.0f);
     for (keel::usize i = 0; i < 1024; ++i) {
-        clean_sine[i] = 0.5f * keel::sin(2.0f * keel::as<keel::f32>(keel::kPi) * 1500.0f * static_cast<keel::f32>(i) / 48000.0f);
+        clean_sine[i] = 0.5f * keel::sin(2.0f * keel::as<keel::f32>(keel::kPi) * 1500.0f * keel::as<keel::f32>(i) / 48000.0f);
     }
     clean_sine[10] = nan_f32;
     audio.push_samples(keel::ArrayRef<keel::f32>(clean_sine));

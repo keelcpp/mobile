@@ -40,7 +40,7 @@ struct AudioCapture::NativeAudioState {
             return AAUDIO_CALLBACK_RESULT_CONTINUE;
         }
         const auto* samples = static_cast<const f32*>(audio_data);
-        const usize count = static_cast<usize>(num_frames);
+        const usize count = as<usize>(num_frames);
         keel::LockGuard<keel::Mutex> lock(self->mutex);
         if (self->staging.size() + count > AudioCapture::kDefaultWindowSamples * 2u) {
             self->staging.clear();
@@ -114,7 +114,8 @@ AudioCapture& AudioCapture::operator=(AudioCapture&& other) noexcept {
 bool AudioCapture::open_hardware_stream() {
     close_hardware_stream();
     if (!m_alloc) m_alloc = default_allocator();
-    m_native = m_alloc->create<NativeAudioState>(m_alloc);
+    void* state_mem = m_alloc->alloc_bytes(sizeof(NativeAudioState), alignof(NativeAudioState));
+    m_native = state_mem ? ::new (state_mem) NativeAudioState(m_alloc) : nullptr;
     if (!m_native) return false;
 
 #if defined(__ANDROID__)
@@ -125,7 +126,7 @@ bool AudioCapture::open_hardware_stream() {
     }
 
     AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_INPUT);
-    AAudioStreamBuilder_setSampleRate(builder, static_cast<i32>(m_sample_rate));
+    AAudioStreamBuilder_setSampleRate(builder, as<i32>(m_sample_rate));
     AAudioStreamBuilder_setChannelCount(builder, 1);
     AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT);
     AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
@@ -142,7 +143,7 @@ bool AudioCapture::open_hardware_stream() {
 
     const i32 actual_rate = AAudioStream_getSampleRate(m_native->stream);
     if (actual_rate > 0) {
-        m_sample_rate = static_cast<u32>(actual_rate);
+        m_sample_rate = as<u32>(actual_rate);
     }
 
     if (AAudioStream_requestStart(m_native->stream) != AAUDIO_OK) {
@@ -256,7 +257,7 @@ bool AudioCapture::poll_hardware_stream() {
             if (samples_read > 0) {
                 const i16* src = m_native->pcm_buffers[i];
                 for (usize s = 0; s < samples_read; ++s) {
-                    conv_buf[s] = static_cast<f32>(src[s]) * kScale;
+                    conv_buf[s] = as<f32>(src[s]) * kScale;
                 }
                 push_samples(ArrayRef<f32>(conv_buf, samples_read));
                 got_any = true;
@@ -312,14 +313,14 @@ Error AudioCapture::set_capturing(bool enabled) noexcept {
         const aaudio_result_t r = enabled
             ? AAudioStream_requestStart(m_native->stream)
             : AAudioStream_requestPause(m_native->stream);
-        if (r != AAUDIO_OK) return Error{ErrorCode::IoError, static_cast<i32>(r)};
+        if (r != AAUDIO_OK) return Error{ErrorCode::IoError, as<i32>(r)};
     }
 #elif defined(_WIN32)
     if (m_native && m_native->wave_in) {
         const MMRESULT r = enabled
             ? waveInStart(m_native->wave_in)
             : waveInStop(m_native->wave_in);
-        if (r != MMSYSERR_NOERROR) return Error{ErrorCode::IoError, static_cast<i32>(r)};
+        if (r != MMSYSERR_NOERROR) return Error{ErrorCode::IoError, as<i32>(r)};
     }
 #endif
     return Error::ok();

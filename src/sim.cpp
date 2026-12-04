@@ -86,7 +86,7 @@ void radix2_fft(ComplexF32* a, usize n) noexcept {
     }
 
     for (usize len = 2; len <= n; len <<= 1) {
-        const f32 angle = -2.0f * keel::as<f32>(keel::kPi) / static_cast<f32>(len);
+        const f32 angle = -2.0f * keel::as<f32>(keel::kPi) / as<f32>(len);
         const ComplexF32 wlen{keel::cos(angle), keel::sin(angle)};
         for (usize i = 0; i < n; i += len) {
             ComplexF32 w{1.0f, 0.0f};
@@ -104,7 +104,7 @@ void radix2_fft(ComplexF32* a, usize n) noexcept {
 inline u8 clamp_byte_f32(f32 v) noexcept {
     if (!(v > 0.0f)) return 0;
     if (v >= 255.0f) return 255;
-    return static_cast<u8>(v + 0.5f);
+    return as<u8>(v + 0.5f);
 }
 
 } // namespace
@@ -116,7 +116,7 @@ inline u8 clamp_byte_f32(f32 v) noexcept {
 StaticArray<SensorInfo, SensorManager::kSensorTypeCount> make_simulated_sensor_infos() noexcept {
     StaticArray<SensorInfo, SensorManager::kSensorTypeCount> out{};
     const auto set_info = [&](SensorType t, StringRef name, f32 max_range, f32 res) {
-        auto& info = out[static_cast<usize>(t)];
+        auto& info = out[as<usize>(keel::to_underlying(t))];
         info.type = t;
         info.name.assign(name);
         info.vendor.assign("keel::mobile::sim");
@@ -143,7 +143,7 @@ StaticArray<SensorInfo, SensorManager::kSensorTypeCount> make_simulated_sensor_i
 SensorSnapshot ImuSimulator::step(f64 dt_seconds, f32 sea_level_pressure_hpa) noexcept {
     const f64 safe_dt = keel::is_finite(dt_seconds) ? keel::clamp(dt_seconds, 0.0, 0.25) : 0.0;
     m_sim_time_sec += safe_dt;
-    const f32 t = static_cast<f32>(m_sim_time_sec);
+    const f32 t = as<f32>(m_sim_time_sec);
 
     f32 pitch_deg = keel::is_finite(m_config.manual_pitch_deg) ? m_config.manual_pitch_deg : 0.0f;
     f32 roll_deg  = keel::is_finite(m_config.manual_roll_deg)  ? m_config.manual_roll_deg  : 0.0f;
@@ -219,7 +219,7 @@ SensorSnapshot ImuSimulator::step(f64 dt_seconds, f32 sea_level_pressure_hpa) no
     snap.sea_level_pressure_hpa = qnh;
     snap.barometric_altitude_meters = SensorManager::pressure_to_altitude_meters(snap.pressure_hpa, qnh);
     if (m_has_prev_alt && safe_dt > 0.0001) {
-        snap.vertical_speed_mps = static_cast<f32>((snap.barometric_altitude_meters - m_prev_baro_alt_m) / safe_dt);
+        snap.vertical_speed_mps = as<f32>((snap.barometric_altitude_meters - m_prev_baro_alt_m) / safe_dt);
     }
     m_prev_baro_alt_m = snap.barometric_altitude_meters;
     m_has_prev_alt = true;
@@ -229,7 +229,7 @@ SensorSnapshot ImuSimulator::step(f64 dt_seconds, f32 sea_level_pressure_hpa) no
     snap.proximity_near = m_config.sim_proximity_near;
     snap.proximity_cm = m_config.sim_proximity_near ? 0.0f : 5.0f;
     if (m_config.animate_motion && keel::is_finite(t) && t >= 0.0f) {
-        snap.step_count = static_cast<u64>(t * 1.6f);
+        snap.step_count = as<u64>(t * 1.6f);
     }
 
     return snap;
@@ -314,15 +314,15 @@ LocationFix RouteSimulator::step(f64 dt_seconds) noexcept {
     if (m_has_prev && safe_dt > 0.001) {
         const f64 step_dist = LocationService::distance_meters(m_prev_coord, new_coord);
         if (step_dist > 0.01) {
-            fix.speed_mps = static_cast<f32>(keel::clamp(step_dist / safe_dt, 0.0, 45.0));
+            fix.speed_mps = as<f32>(keel::clamp(step_dist / safe_dt, 0.0, 45.0));
             fix.course_deg = LocationService::bearing_degrees(m_prev_coord, new_coord);
         }
     }
     m_prev_coord = new_coord;
     m_has_prev = true;
 
-    fix.altitude_meters = 16.0f + 4.5f * static_cast<f32>(keel::sin(m_sim_time_sec * 0.2));
-    fix.horizontal_accuracy_m = 2.8f + 0.6f * static_cast<f32>(keel::cos(m_sim_time_sec * 0.35));
+    fix.altitude_meters = 16.0f + 4.5f * as<f32>(keel::sin(m_sim_time_sec * 0.2));
+    fix.horizontal_accuracy_m = 2.8f + 0.6f * as<f32>(keel::cos(m_sim_time_sec * 0.35));
     fix.vertical_accuracy_m = 4.5f;
     fix.satellites_in_view = 18;
     fix.satellites_used = 12;
@@ -350,17 +350,17 @@ Result<AudioSpectrumAnalysis> analyze_audio_window(ArrayRef<f32> samples, u32 sa
     for (usize i = 0; i < kFftSize; ++i) {
         const f32 raw_s = window_start[i];
         const f32 s = keel::is_finite(raw_s) ? raw_s : 0.0f;
-        sum_sq += static_cast<f64>(s) * static_cast<f64>(s);
+        sum_sq += as<f64>(s) * as<f64>(s);
         peak = keel::max(peak, keel::abs(s));
 
         const f32 w = 0.5f * (1.0f - keel::cos(
-            2.0f * keel::as<f32>(keel::kPi) * static_cast<f32>(i) / static_cast<f32>(kFftSize - 1u)
+            2.0f * keel::as<f32>(keel::kPi) * as<f32>(i) / as<f32>(kFftSize - 1u)
         ));
         fft_buf[i] = {s * w, 0.0f};
     }
 
     AudioSpectrumAnalysis out{};
-    const f32 rms = static_cast<f32>(keel::sqrt(sum_sq / static_cast<f64>(kFftSize)));
+    const f32 rms = as<f32>(keel::sqrt(sum_sq / as<f64>(kFftSize)));
     out.rms_dbfs = keel::clamp(20.0f * keel::log10(keel::max(rms, 1e-5f)), -60.0f, 0.0f);
     out.peak_dbfs = keel::clamp(20.0f * keel::log10(keel::max(peak, 1e-5f)), -60.0f, 0.0f);
     out.stereo_meter_db[0] = out.rms_dbfs;
@@ -368,7 +368,7 @@ Result<AudioSpectrumAnalysis> analyze_audio_window(ArrayRef<f32> samples, u32 sa
 
     radix2_fft(fft_buf, kFftSize);
 
-    const f32 inv_norm = 2.0f / static_cast<f32>(kFftSize);
+    const f32 inv_norm = 2.0f / as<f32>(kFftSize);
     f32 max_bin_db = -120.0f;
     usize max_bin_idx = 1;
 
@@ -383,8 +383,8 @@ Result<AudioSpectrumAnalysis> analyze_audio_window(ArrayRef<f32> samples, u32 sa
     }
 
     out.dominant_peak_db = max_bin_db;
-    out.dominant_freq_hz = static_cast<f32>(max_bin_idx) *
-        (static_cast<f32>(sample_rate) * 0.5f) / static_cast<f32>(kAudioSpectrumBins);
+    out.dominant_freq_hz = as<f32>(max_bin_idx) *
+        (as<f32>(sample_rate) * 0.5f) / as<f32>(kAudioSpectrumBins);
     return out;
 }
 
@@ -395,20 +395,20 @@ void AudioSignalGenerator::generate(u32 sample_rate, f64 dt_seconds, MutArrayRef
     m_sim_time_sec += safe_dt;
 
     const f64 two_pi = 2.0 * keel::kPi;
-    const f64 raw_f0 = keel::is_finite(m_freq_hz) ? static_cast<f64>(m_freq_hz) : 1000.0;
-    const f64 f0 = keel::clamp(raw_f0, 20.0, static_cast<f64>(sample_rate) * 0.45);
-    const f64 phase_step = two_pi * f0 / static_cast<f64>(sample_rate);
+    const f64 raw_f0 = keel::is_finite(m_freq_hz) ? as<f64>(m_freq_hz) : 1000.0;
+    const f64 f0 = keel::clamp(raw_f0, 20.0, as<f64>(sample_rate) * 0.45);
+    const f64 phase_step = two_pi * f0 / as<f64>(sample_rate);
     const f32 safe_noise_db = keel::is_finite(m_noise_db) ? keel::clamp(m_noise_db, -120.0f, 0.0f) : -52.0f;
     const f32 noise_amp = keel::pow(10.0f, safe_noise_db / 20.0f);
-    const f32 am_mod = 0.65f + 0.25f * keel::sin(static_cast<f32>(m_sim_time_sec * 2.2));
+    const f32 am_mod = 0.65f + 0.25f * keel::sin(as<f32>(m_sim_time_sec * 2.2));
 
     for (usize i = 0; i < out_samples.size(); ++i) {
         m_rng_state = m_rng_state * 1664525u + 1013904223u;
-        const f32 white = (static_cast<f32>(m_rng_state & 0xFFFFu) / 32768.0f) - 1.0f;
+        const f32 white = (as<f32>(m_rng_state & 0xFFFFu) / 32768.0f) - 1.0f;
 
-        const f32 s1 = 0.48f * am_mod * static_cast<f32>(keel::sin(m_phase));
-        const f32 s2 = 0.14f * static_cast<f32>(keel::sin(m_phase * 2.0));
-        const f32 s3 = 0.06f * static_cast<f32>(keel::sin(m_phase * 3.0));
+        const f32 s1 = 0.48f * am_mod * as<f32>(keel::sin(m_phase));
+        const f32 s2 = 0.14f * as<f32>(keel::sin(m_phase * 2.0));
+        const f32 s3 = 0.06f * as<f32>(keel::sin(m_phase * 3.0));
         out_samples[i] = keel::clamp(s1 + s2 + s3 + white * noise_amp, -1.0f, 1.0f);
 
         m_phase += phase_step;
@@ -447,7 +447,7 @@ StaticArray<CameraDeviceInfo, 2> make_simulated_cameras() noexcept {
 }
 
 Result<CameraFrameStats> compute_frame_stats(ByteRef rgb, u32 width, u32 height) noexcept {
-    const usize pixel_count = static_cast<usize>(width) * static_cast<usize>(height);
+    const usize pixel_count = as<usize>(width) * as<usize>(height);
     if (width == 0 || height == 0 || rgb.size() < pixel_count * 3u) {
         return Error{ErrorCode::InvalidArgument};
     }
@@ -465,30 +465,30 @@ Result<CameraFrameStats> compute_frame_stats(ByteRef rgb, u32 width, u32 height)
         const u8 g = src[i * 3u + 1];
         const u8 b = src[i * 3u + 2];
 
-        const u32 luma_u = (77u * static_cast<u32>(r) +
-                            150u * static_cast<u32>(g) +
-                            29u * static_cast<u32>(b)) >> 8;
-        const u8 luma = static_cast<u8>(keel::min<u32>(luma_u, 255u));
+        const u32 luma_u = (77u * as<u32>(r) +
+                            150u * as<u32>(g) +
+                            29u * as<u32>(b)) >> 8;
+        const u8 luma = as<u8>(keel::min<u32>(luma_u, 255u));
 
         stats.hist_r[r]++;
         stats.hist_g[g]++;
         stats.hist_b[b]++;
         stats.hist_luma[luma]++;
 
-        const f64 lf = static_cast<f64>(luma);
+        const f64 lf = as<f64>(luma);
         sum_luma += lf;
         sum_luma_sq += lf * lf;
     }
 
-    const f64 mean = sum_luma / static_cast<f64>(pixel_count);
-    const f64 variance = keel::max(0.0, (sum_luma_sq / static_cast<f64>(pixel_count)) - (mean * mean));
-    stats.mean_luminance = static_cast<f32>(mean);
-    stats.contrast_rms = static_cast<f32>(keel::sqrt(variance));
+    const f64 mean = sum_luma / as<f64>(pixel_count);
+    const f64 variance = keel::max(0.0, (sum_luma_sq / as<f64>(pixel_count)) - (mean * mean));
+    stats.mean_luminance = as<f32>(mean);
+    stats.contrast_rms = as<f32>(keel::sqrt(variance));
     return stats;
 }
 
 Error rgb_to_rgba(ByteRef rgb, u32 width, u32 height, MutArrayRef<u32> out_rgba) noexcept {
-    const usize pixel_count = static_cast<usize>(width) * static_cast<usize>(height);
+    const usize pixel_count = as<usize>(width) * as<usize>(height);
     if (width == 0 || height == 0 || rgb.size() < pixel_count * 3u || out_rgba.size() < pixel_count) {
         return Error{ErrorCode::InvalidArgument};
     }
@@ -499,9 +499,9 @@ Error rgb_to_rgba(ByteRef rgb, u32 width, u32 height, MutArrayRef<u32> out_rgba)
         const u8 g = src[i * 3u + 1];
         const u8 b = src[i * 3u + 2];
         out_rgba[i] = 0xFF000000u |
-                      (static_cast<u32>(b) << 16) |
-                      (static_cast<u32>(g) << 8) |
-                      static_cast<u32>(r);
+                      (as<u32>(b) << 16) |
+                      (as<u32>(g) << 8) |
+                      as<u32>(r);
     }
     return Error::ok();
 }
@@ -517,7 +517,7 @@ Error ProceduralCamera::render_rgb_frame(
     bool torch_enabled,
     MutByteRef out_rgb
 ) noexcept {
-    const usize total_bytes = static_cast<usize>(width) * static_cast<usize>(height) * 3u;
+    const usize total_bytes = as<usize>(width) * as<usize>(height) * 3u;
     if (width == 0 || height == 0 || out_rgb.size() < total_bytes) {
         return Error{ErrorCode::InvalidArgument};
     }
@@ -531,7 +531,7 @@ Error ProceduralCamera::render_rgb_frame(
     const f32 zoom = keel::is_finite(zoom_factor) ? keel::clamp(zoom_factor, 1.0f, 8.0f) : 1.0f;
     const f32 fx = keel::is_finite(focus_point.x) ? keel::clamp(focus_point.x, 0.05f, 0.95f) : 0.5f;
     const f32 fy = keel::is_finite(focus_point.y) ? keel::clamp(focus_point.y, 0.05f, 0.95f) : 0.5f;
-    const f32 t = static_cast<f32>(m_sim_time_sec);
+    const f32 t = as<f32>(m_sim_time_sec);
 
     const f32 target_cx = 0.5f + 0.22f * keel::cos(t * 0.9f) * (is_front ? -1.0f : 1.0f);
     const f32 target_cy = 0.46f + 0.16f * keel::sin(t * 1.3f);
@@ -546,17 +546,17 @@ Error ProceduralCamera::render_rgb_frame(
         { 24,  24, 215}
     };
 
-    const f32 inv_w = 1.0f / static_cast<f32>(width);
-    const f32 inv_h = 1.0f / static_cast<f32>(height);
-    const f32 aspect = static_cast<f32>(width) / static_cast<f32>(height);
+    const f32 inv_w = 1.0f / as<f32>(width);
+    const f32 inv_h = 1.0f / as<f32>(height);
+    const f32 aspect = as<f32>(width) / as<f32>(height);
 
     for (u32 y = 0; y < height; ++y) {
-        const f32 v_raw = (static_cast<f32>(y) + 0.5f) * inv_h;
+        const f32 v_raw = (as<f32>(y) + 0.5f) * inv_h;
         const f32 v = (v_raw - fy) / zoom + fy;
-        u8* row_ptr = out_rgb.data() + static_cast<usize>(y) * static_cast<usize>(width) * 3u;
+        u8* row_ptr = out_rgb.data() + as<usize>(y) * as<usize>(width) * 3u;
 
         for (u32 x = 0; x < width; ++x) {
-            const f32 u_raw = (static_cast<f32>(x) + 0.5f) * inv_w;
+            const f32 u_raw = (as<f32>(x) + 0.5f) * inv_w;
             const f32 u = (u_raw - fx) / zoom + fx;
 
             f32 r = 24.0f;
@@ -564,11 +564,11 @@ Error ProceduralCamera::render_rgb_frame(
             f32 b = 36.0f;
 
             if (v < 0.20f) {
-                const i32 bar_idx = keel::clamp(static_cast<i32>(u * 7.0f), 0, 6);
+                const i32 bar_idx = keel::clamp(as<i32>(u * 7.0f), 0, 6);
                 const i32 idx = is_front ? (6 - bar_idx) : bar_idx;
-                r = static_cast<f32>(kBars[idx][0]);
-                g = static_cast<f32>(kBars[idx][1]);
-                b = static_cast<f32>(kBars[idx][2]);
+                r = as<f32>(kBars[idx][0]);
+                g = as<f32>(kBars[idx][1]);
+                b = as<f32>(kBars[idx][2]);
             } else if (v > 0.85f) {
                 const f32 luma = keel::clamp(u * 255.0f, 0.0f, 255.0f);
                 r = luma;
