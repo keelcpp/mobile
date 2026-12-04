@@ -1,6 +1,14 @@
 # `keel::mobile` — Cross-Platform Mobile & Embedded Hardware Abstraction Layer
 
-`keel::mobile` is a lightweight, zero-STL-header C++20 hardware abstraction library built on top of [`keel`](https://github.com/keelcpp/keel) for mobile, embedded, and desktop-simulated applications:
+`keel::mobile` is a lightweight, zero-STL-header C++20 hardware abstraction library built on top of [`keel`](https://github.com/keelcpp/keel) for mobile, embedded, and desktop-simulated applications.
+
+## SAST Tools
+
+[![PVS-Studio](https://img.shields.io/badge/PVS--Studio-SAST%20Verified-01a8e5?style=for-the-badge)](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source)
+
+[PVS-Studio](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
+## Features
 
 - **9-DOF IMU & Environmental Sensors (`keel::SensorManager`)**:
   - Accelerometer ($\text{m/s}^2$), Linear Acceleration, Gravity Vector, 3-Axis Gyroscope ($\text{rad/s}$), 3-Axis Magnetometer ($\mu\text{T}$), Barometric Pressure ($\text{hPa}$) + ISA Barometric Altitude ($\text{m}$), Ambient Light ($\text{lux}$), Proximity ($\text{cm}$), and Pedometer Step Counter.
