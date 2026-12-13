@@ -66,7 +66,7 @@ Error LocationService::initialize(void* jni_env, void* android_activity) {
     m_track_history.clear();
     m_total_distance_meters = 0.0;
     m_initialized = true;
-    (void)poll_android_location();
+    keel::discard(poll_android_location());
     return Error::ok();
 }
 
@@ -93,7 +93,7 @@ Error LocationService::push_fix(const LocationFix& fix) {
 
 void LocationService::update_frame(f64 dt_seconds) {
     if (!m_enabled || !keel::is_finite(dt_seconds)) return;
-    (void)poll_android_location();
+    keel::discard(poll_android_location());
 }
 
 bool LocationService::poll_android_location() {

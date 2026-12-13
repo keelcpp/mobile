@@ -496,9 +496,7 @@ bool CameraService::open_android_camera(const CameraDeviceInfo& dev, u32 width, 
     KEEL_CAM_LOGI("Camera2 streaming started on camera %s (%dx%d)", dev.android_camera_id.c_str(), req_w, req_h);
     return true;
 #else
-    (void)dev;
-    (void)width;
-    (void)height;
+    keel::unused(dev, width, height);
     return false;
 #endif
 }
@@ -668,7 +666,7 @@ void CameraService::update_frame(f64 dt_seconds) {
             if (m_retry_timer_sec >= 1.5 && m_active_device_index < m_devices.size()) {
                 m_retry_timer_sec = 0.0;
                 const auto& dev = m_devices[m_active_device_index];
-                (void)open_android_camera(dev, dev.preferred_width, dev.preferred_height);
+                keel::discard(open_android_camera(dev, dev.preferred_width, dev.preferred_height));
             }
         } else if (m_android_cam->has_new_frame.exchange(false, keel::MemoryOrder::AcqRel)) {
             keel::LockGuard<keel::Mutex> lock(m_android_cam->frame_mutex);

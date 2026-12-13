@@ -404,7 +404,7 @@ Error SystemBridge::show_native_toast(StringRef message, bool long_duration) {
     }
     return Error::ok();
 #else
-    (void)long_duration;
+    keel::unused(long_duration);
     return Error{ErrorCode::NotSupported};
 #endif
 }

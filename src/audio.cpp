@@ -353,7 +353,7 @@ void AudioCapture::push_samples(ArrayRef<f32> samples) {
 
 void AudioCapture::update_frame(f64 dt_seconds) {
     if (!m_capturing || !keel::is_finite(dt_seconds)) return;
-    (void)poll_hardware_stream();
+    keel::discard(poll_hardware_stream());
 }
 
 } // namespace keel::mobile
